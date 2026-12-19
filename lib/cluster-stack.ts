@@ -7,8 +7,10 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 // 1.32 -> 1.33 -> 1.34 -> 1.35. Swap BOTH the import below and the
 // `version`/`kubectlLayer` values in buildCluster() together, one hop at
 // a time, deploying and verifying cluster health between each swap.
-// Current target: V1_33 (hop 1 of 3). Next: V1_34, then V1_35.
-import { KubectlV33Layer } from '@aws-cdk/lambda-layer-kubectl-v33';
+// Hop 1 (1.32->1.33) + the Flux 2.19.0 chart bump both completed
+// successfully 2026-12-19 (UPDATE_COMPLETE; verified live). Current
+// target: V1_34 (hop 2 of 3). Next: V1_35.
+import { KubectlV34Layer } from '@aws-cdk/lambda-layer-kubectl-v34';
 import { Construct } from 'constructs';
 
 import { HaPosture } from './config';
@@ -34,9 +36,9 @@ export interface ClusterStackProps extends cdk.StackProps {
 }
 
 /**
- * EKS 1.33 cluster + add-ons. (Migrating 1.32 -> 1.35; see
+ * EKS 1.34 cluster + add-ons. (Migrating 1.32 -> 1.35; see
  * docs/runbooks/eks-1.35-flux-upgrade.md in llmsafespaces-ops-prod for the
- * full sequential hop plan. This file reflects hop 1 of 3: 1.32 -> 1.33.)
+ * full sequential hop plan. This file reflects hop 2 of 3: 1.33 -> 1.34.)
  *
  * Pulls in:
  *   - Managed node group (AL2023, AMD64) with tier-driven sizing
@@ -88,8 +90,8 @@ export class ClusterStack extends cdk.Stack {
 
     return new eks.Cluster(this, 'Cluster', {
       clusterName: 'llmsafespaces',
-      version: eks.KubernetesVersion.V1_33,
-      kubectlLayer: new KubectlV33Layer(this, 'KubectlLayer'),
+      version: eks.KubernetesVersion.V1_34,
+      kubectlLayer: new KubectlV34Layer(this, 'KubectlLayer'),
       vpc: props.vpc,
       vpcSubnets: [{ subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS }],
       endpointAccess: eks.EndpointAccess.PUBLIC_AND_PRIVATE,
