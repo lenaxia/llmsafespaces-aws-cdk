@@ -119,7 +119,20 @@ export class ClusterStack extends cdk.Stack {
       ],
     });
 
-    return this.cluster.addNodegroupCapacity('Nodes', {
+    // Renamed from 'Nodes' to 'NodesRestored': the original nodegroup
+    // (logical ID ClusterNodegroupNodes417D2EBB) was deleted on the EKS
+    // side out-of-band sometime after 2026-07, but CloudFormation's
+    // bookkeeping never found out -- it still shows CREATE_COMPLETE for
+    // a nodegroup `describe-nodegroup` 404s on. `cdk diff` doesn't
+    // surface this (it compares desired template vs. CFN's last-known
+    // state, not a fresh EKS API call), so a plain redeploy would see
+    // "no changes" and never attempt to recreate it. Renaming the
+    // construct forces a fresh logical ID: CFN deletes the old (already-
+    // gone) logical resource record as a no-op and creates a genuinely
+    // new nodegroup. See docs/runbooks/eks-1.35-flux-upgrade.md Phase 5
+    // and its Pre-flight findings section for the full split-brain
+    // writeup.
+    return this.cluster.addNodegroupCapacity('NodesRestored', {
       instanceTypes: props.nodeInstanceTypes.map((t) => new ec2.InstanceType(t)),
       amiType: eks.NodegroupAmiType.AL2023_X86_64_STANDARD,
       capacityType: props.nodeSpot ? eks.CapacityType.SPOT : eks.CapacityType.ON_DEMAND,
