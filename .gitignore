@@ -5,3 +5,4 @@ cdk.out
 cdk.context.json
 .env
 *.log
+package-lock.json.codeartifact-backup
