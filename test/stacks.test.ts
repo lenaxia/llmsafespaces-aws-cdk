@@ -1,5 +1,14 @@
 import * as cdk from 'aws-cdk-lib';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { Template, Match } from 'aws-cdk-lib/assertions';
+
+// Captured at module load, before any test in this file runs (Jest loads the
+// whole file, including this top-level statement, before executing any
+// test() body) -- the "before" side of the hygiene regression test at the
+// bottom of this file. See that test for why.
+const TMPDIR_ENTRIES_BEFORE_SUITE = fs.readdirSync(os.tmpdir());
 
 import { NetworkStack } from '../lib/network-stack';
 import { ClusterStack } from '../lib/cluster-stack';
@@ -8,8 +17,16 @@ import { PlatformStack } from '../lib/platform-stack';
 import { MonitoringStack } from '../lib/monitoring-stack';
 import { haPostureFor } from '../lib/config';
 
+// Tests synth real CloudFormation templates, which CDK writes to a cdk.out
+// directory. Left at its default, cdk.App() allocates a fresh directory
+// under the OS tmp dir (/tmp/cdk.outXXXXXX, ~60MB each) per call and never
+// removes it -- hundreds of Jest-driven synths accumulate gigabytes on a
+// shared host. Point every test App at one repo-local directory (already
+// gitignored, see .gitignore) and remove it once after the whole suite.
+const TEST_OUTDIR = path.join(__dirname, '..', 'cdk.out.test');
+
 function makeApp(tier: 'mvp' | 'prod') {
-  const app = new cdk.App();
+  const app = new cdk.App({ outdir: TEST_OUTDIR });
   const env = { account: '123456789012', region: 'us-west-2' };
   const ha = haPostureFor(tier);
   const tags = { project: 'llmsafespaces', tier };
@@ -151,7 +168,7 @@ describe('DataStack', () => {
   // tagAppSecret) since Postgres's secret is RDS-native and imported by
   // ARN, so CDK never creates or tags it.
   test('Valkey AUTH token Secret is tagged for IRSA access when TLS is on', () => {
-    const app = new cdk.App();
+    const app = new cdk.App({ outdir: TEST_OUTDIR });
     const env = { account: '123456789012', region: 'us-west-2' };
     const ha = haPostureFor('mvp');
     const network = new NetworkStack(app, 'tls-Network', { env, tags: {}, ha });
@@ -257,7 +274,7 @@ describe('PlatformStack', () => {
   test('Imports ACM cert instead of creating one when certificateArn is provided', () => {
     // Build a fresh app with certificateArn context set. We use the raw
     // constructor rather than makeApp() so we can inject the extra prop.
-    const app = new cdk.App();
+    const app = new cdk.App({ outdir: TEST_OUTDIR });
     const env = { account: '111111111111', region: 'us-west-2' };
     const ha = haPostureFor('mvp');
     const tags = { project: 'llmsafespaces', tier: 'mvp' as const };
@@ -348,6 +365,7 @@ describe('Config validation', () => {
 
   test('Rejects non-12-digit account', () => {
     const app = new cdk.App({
+      outdir: TEST_OUTDIR,
       context: {
         'llmsafespaces:account': '123',
         'llmsafespaces:hostname': 'x.com',
@@ -359,6 +377,7 @@ describe('Config validation', () => {
 
   test('Rejects bad role ARN', () => {
     const app = new cdk.App({
+      outdir: TEST_OUTDIR,
       context: {
         'llmsafespaces:account': '123456789012',
         'llmsafespaces:hostname': 'x.com',
@@ -370,6 +389,7 @@ describe('Config validation', () => {
 
   test('Rejects bad tier', () => {
     const app = new cdk.App({
+      outdir: TEST_OUTDIR,
       context: {
         'llmsafespaces:account': '123456789012',
         'llmsafespaces:hostname': 'x.com',
@@ -382,6 +402,7 @@ describe('Config validation', () => {
 
   test('Requires hostname', () => {
     const app = new cdk.App({
+      outdir: TEST_OUTDIR,
       context: {
         'llmsafespaces:account': '123456789012',
         'llmsafespaces:adminRoleArn': 'arn:aws:iam::123456789012:role/Admin',
@@ -392,6 +413,7 @@ describe('Config validation', () => {
 
   test('Defaults: region, profile, tier, etc.', () => {
     const app = new cdk.App({
+      outdir: TEST_OUTDIR,
       context: {
         'llmsafespaces:account': '123456789012',
         'llmsafespaces:hostname': 'x.com',
@@ -407,4 +429,30 @@ describe('Config validation', () => {
     expect(c.valkeyTls).toBe(false);
     expect(c.monthlyBudgetUsd).toBe(300);
   });
+});
+
+describe('Hygiene: no stray synth output left in the OS tmp dir', () => {
+  // Regression test for the /tmp leak this suite caused before TEST_OUTDIR was
+  // introduced (reported by the mainline sheriff, thread 80/28): every
+  // cdk.App() in this file must synth into TEST_OUTDIR, never into a bare
+  // os.tmpdir()/cdk.outXXXXXX. Jest runs tests within one file in
+  // declaration order by default, and this is the last test declared, so by
+  // the time it runs every other test in this file has already executed --
+  // this only catches a REGRESSION in this file (a future test call omitting
+  // `outdir`), not what other processes do to os.tmpdir() concurrently, so
+  // it tolerates pre-existing entries and only fails on growth.
+  test('os.tmpdir() has no new cdk.out* entries after this suite ran', () => {
+    const tmpEntriesAfter = fs.readdirSync(os.tmpdir());
+    const newCdkOutDirs = tmpEntriesAfter.filter(
+      (name) => name.startsWith('cdk.out') && !TMPDIR_ENTRIES_BEFORE_SUITE.includes(name),
+    );
+    expect(newCdkOutDirs).toEqual([]);
+  });
+});
+
+afterAll(() => {
+  // Remove the shared synth output directory once the whole suite has run,
+  // rather than per-test, since several tests in this file synth multiple
+  // apps against the same TEST_OUTDIR.
+  fs.rmSync(TEST_OUTDIR, { recursive: true, force: true });
 });
