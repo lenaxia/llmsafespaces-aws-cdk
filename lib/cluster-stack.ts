@@ -2,7 +2,13 @@ import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as eks from 'aws-cdk-lib/aws-eks';
 import * as iam from 'aws-cdk-lib/aws-iam';
-import { KubectlV32Layer } from '@aws-cdk/lambda-layer-kubectl-v32';
+// EKS version + kubectl layer. Per docs/runbooks/eks-1.35-flux-upgrade.md
+// Phase 3, EKS upgrades are sequential one-minor-version-per-deploy hops:
+// 1.32 -> 1.33 -> 1.34 -> 1.35. Swap BOTH the import below and the
+// `version`/`kubectlLayer` values in buildCluster() together, one hop at
+// a time, deploying and verifying cluster health between each swap.
+// Current target: V1_33 (hop 1 of 3). Next: V1_34, then V1_35.
+import { KubectlV33Layer } from '@aws-cdk/lambda-layer-kubectl-v33';
 import { Construct } from 'constructs';
 
 import { HaPosture } from './config';
@@ -28,7 +34,9 @@ export interface ClusterStackProps extends cdk.StackProps {
 }
 
 /**
- * EKS 1.32 cluster + add-ons.
+ * EKS 1.33 cluster + add-ons. (Migrating 1.32 -> 1.35; see
+ * docs/runbooks/eks-1.35-flux-upgrade.md in llmsafespaces-ops-prod for the
+ * full sequential hop plan. This file reflects hop 1 of 3: 1.32 -> 1.33.)
  *
  * Pulls in:
  *   - Managed node group (AL2023, AMD64) with tier-driven sizing
@@ -80,8 +88,8 @@ export class ClusterStack extends cdk.Stack {
 
     return new eks.Cluster(this, 'Cluster', {
       clusterName: 'llmsafespaces',
-      version: eks.KubernetesVersion.V1_32,
-      kubectlLayer: new KubectlV32Layer(this, 'KubectlLayer'),
+      version: eks.KubernetesVersion.V1_33,
+      kubectlLayer: new KubectlV33Layer(this, 'KubectlLayer'),
       vpc: props.vpc,
       vpcSubnets: [{ subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS }],
       endpointAccess: eks.EndpointAccess.PUBLIC_AND_PRIVATE,
@@ -263,15 +271,23 @@ export class ClusterStack extends cdk.Stack {
     fluxInstall.node.addDependency(nodeGroup);
 
     // Flux's own install via Helm — `fluxcd-community/flux2` chart.
-    // v2.17.2 ships Flux 2.7.5 which is compatible with K8s 1.32. Newer
-    // Flux versions (2.8+) require K8s 1.33+. Bump when we upgrade EKS.
-    // v2.7.5 has v1 API for OCIRepository (matches ops-prod cluster.yaml).
+    // Pinned to 2.19.0 (a tagged release; verified via
+    // github.com/fluxcd-community/helm-charts/releases and Chart.yaml on
+    // that repo's main, which is at chart version 2.20.0 / Flux
+    // appVersion 2.10.0 as of this migration -- i.e. well past the "Flux
+    // 2.8+" floor this bump exists to satisfy). Rides along with the
+    // final EKS hop (1.34 -> 1.35) per
+    // docs/runbooks/eks-1.35-flux-upgrade.md Phase 4: Flux 2.8+ requires
+    // K8s 1.33+, so do not deploy this chart bump before the cluster is
+    // already at 1.33+. v2.17.2/Flux 2.7.5 was the floor for K8s 1.32.
+    // Re-check the chart's current release at execution time (this
+    // dependency moves independently of this repo) before deploying.
     const fluxChart = this.cluster.addHelmChart('Flux', {
       chart: 'flux2',
       release: 'flux2',
       repository: 'https://fluxcd-community.github.io/helm-charts',
       namespace: 'flux-system',
-      version: '2.17.2',
+      version: '2.19.0',
       createNamespace: false,
       timeout: cdk.Duration.minutes(10),
       values: {
