@@ -18,12 +18,12 @@
   "_comment_tier": "Deployment tier: 'mvp' (single-AZ, ~$200/mo) or 'prod' (multi-AZ HA, ~$700/mo).",
   "llmsafespaces:tier": "mvp",
 
-  "_comment_imageRefs": "Per-image OCI refs. Prefer immutable digests (@sha256:...) over tags; upstream GC's old tags.",
+  "_comment_imageRefs": "Per-image OCI refs. Prefer immutable digests (@sha256:...) over tags; upstream GC's old tags. api/controller/frontend track the platform's semver release tags (e.g. 0.44.51) from release.yml. base does NOT: as of 2026-12, no semver tag for base exists in ghcr.io/lenaxia/llmsafespaces/base -- only ts-<unix-timestamp>, sha-<commit>, and dev tags are published, despite release.yml's comments suggesting otherwise (see design/0053_2026-08-28_platform-overlay-delivery.md, which proposes decoupling base from the platform version train and has not landed). Check the live cluster-config ConfigMap's IMAGE_TAG_BASE for what's actually running before picking a value here.",
   "llmsafespaces:imageRefs": {
-    "api": "ghcr.io/lenaxia/llmsafespaces/api:ts-1782762331",
-    "controller": "ghcr.io/lenaxia/llmsafespaces/controller:ts-1782762331",
-    "frontend": "ghcr.io/lenaxia/llmsafespaces/frontend:ts-1782762331",
-    "base": "ghcr.io/lenaxia/llmsafespaces/base:ts-1782762331"
+    "api": "ghcr.io/lenaxia/llmsafespaces/api:0.44.51",
+    "controller": "ghcr.io/lenaxia/llmsafespaces/controller:0.44.51",
+    "frontend": "ghcr.io/lenaxia/llmsafespaces/frontend:0.44.51",
+    "base": "ghcr.io/lenaxia/llmsafespaces/base:ts-1783140093"
   },
 
   "_comment_nodeInstanceTypes": "EC2 spot pool diversity. AMD64 because lenaxia/LLMSafeSpaces#462 (arm64 binary bug).",

@@ -128,10 +128,22 @@ export function resolveConfig(scope: Construct): ResolvedConfig {
     awsProfile: optional<string>(scope, 'awsProfile', 'default'),
     tier,
     imageRefs: optional<ImageRefs>(scope, 'imageRefs', {
-      api: 'ghcr.io/lenaxia/llmsafespaces/api:ts-1782762331',
-      controller: 'ghcr.io/lenaxia/llmsafespaces/controller:ts-1782762331',
-      frontend: 'ghcr.io/lenaxia/llmsafespaces/frontend:ts-1782762331',
-      base: 'ghcr.io/lenaxia/llmsafespaces/base:ts-1782762331',
+      // Fallback used only when `llmsafespaces:imageRefs` is absent from
+      // context. Updated 2026-12-19 to match the live, verified
+      // cluster-config ConfigMap and the registry. api/controller/frontend
+      // track the platform semver release train (`release.yml`); `base`
+      // does not — `release.yml` documents tagging `base:${VERSION}` (see
+      // design/0053, which proposes retiring that coupling and has not
+      // landed yet) but no semver tag for `base` actually exists in
+      // ghcr.io/lenaxia/llmsafespaces/base today, only `ts-<timestamp>`,
+      // `sha-<commit>`, and `dev`. `ts-1783140093` is the tag the live
+      // cluster is actually running (verified via the ConfigMap and
+      // confirmed present in the registry); re-verify before reusing this
+      // as a long-lived default.
+      api: 'ghcr.io/lenaxia/llmsafespaces/api:0.44.51',
+      controller: 'ghcr.io/lenaxia/llmsafespaces/controller:0.44.51',
+      frontend: 'ghcr.io/lenaxia/llmsafespaces/frontend:0.44.51',
+      base: 'ghcr.io/lenaxia/llmsafespaces/base:ts-1783140093',
     }),
     // 2 vCPU / 8 GiB AMD64 spot pool diversity. Used as launchTemplate
     // instance type list for spot capacity diversity (avoids
