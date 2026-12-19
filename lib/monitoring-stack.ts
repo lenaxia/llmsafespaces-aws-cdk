@@ -13,7 +13,14 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import { Construct } from 'constructs';
 
 export interface MonitoringStackProps extends cdk.StackProps {
-  readonly postgres: rds.DatabaseInstance;
+  /**
+   * `IDatabaseInstance` rather than the concrete `DatabaseInstance` class:
+   * since 2026-12-19 `DataStack.postgres` is an imported reference
+   * (`fromDatabaseInstanceAttributes`), not a CDK-managed construct --
+   * see lib/data-stack.ts. Only the CloudWatch `metric*` helpers below
+   * are used, and those are on the interface.
+   */
+  readonly postgres: rds.IDatabaseInstance;
   readonly valkey: elasticache.CfnReplicationGroup;
   readonly clusterName: string;
   /** Monthly budget cap in USD. Above this: alarm to SNS. */
@@ -214,7 +221,7 @@ def handler(event, context):
     });
   }
 
-  private buildRdsAlarms(postgres: rds.DatabaseInstance): void {
+  private buildRdsAlarms(postgres: rds.IDatabaseInstance): void {
     const alarmAction = new cwActions.SnsAction(this.alertsTopic);
 
     new cw.Alarm(this, 'RdsCpuHigh', {

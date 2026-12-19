@@ -85,22 +85,26 @@ describe('NetworkStack', () => {
 });
 
 describe('DataStack', () => {
-  test('MVP tier: RDS single-AZ, no deletion protection', () => {
+  // 2026-12-19: Postgres is imported by reference
+  // (`fromDatabaseInstanceAttributes`), not CDK-managed -- see
+  // lib/data-stack.ts for why. These tests now assert the inverse of what
+  // they used to: CDK must NEVER synthesize an AWS::RDS::DBInstance for
+  // this stack, because that would mean a future `cdk deploy` could
+  // attempt to create, modify, or (worse) replace/delete the live,
+  // manually-created `llmsafespaces-data-postgres-manual` instance.
+  test('does not manage any RDS DB instance (Postgres is imported, not CDK-owned)', () => {
     const { data } = makeApp('mvp');
     const t = Template.fromStack(data);
-    t.hasResourceProperties('AWS::RDS::DBInstance', {
-      MultiAZ: false,
-      DeletionProtection: false,
-    } as object);
+    t.resourceCountIs('AWS::RDS::DBInstance', 0);
   });
 
-  test('Prod tier: RDS Multi-AZ, deletion protection on', () => {
-    const { data } = makeApp('prod');
-    const t = Template.fromStack(data);
-    t.hasResourceProperties('AWS::RDS::DBInstance', {
-      MultiAZ: true,
-      DeletionProtection: true,
-    } as object);
+  test('Postgres attributes point at the live manual instance', () => {
+    const { data } = makeApp('mvp');
+    expect(data.postgres.instanceIdentifier).toBe('llmsafespaces-data-postgres-manual');
+    expect(data.postgres.dbInstanceEndpointAddress).toBe(
+      'llmsafespaces-data-postgres-manual.cpeq4aegqba3.us-west-2.rds.amazonaws.com',
+    );
+    expect(data.postgres.dbInstanceEndpointPort).toBe('5432');
   });
 
   test('MVP tier: Valkey single node, no failover', () => {
@@ -121,11 +125,17 @@ describe('DataStack', () => {
     } as object);
   });
 
-  test('Valkey TLS off: no AUTH token Secret created', () => {
+  test('Valkey TLS off: no AUTH token Secret created, and no Secret of any kind (Postgres secret is imported by ARN)', () => {
     const { data } = makeApp('mvp');
     const t = Template.fromStack(data);
-    // Only the RDS-managed secret should exist; no ValkeyAuthToken
-    t.resourceCountIs('AWS::SecretsManager::Secret', 1);
+    t.resourceCountIs('AWS::SecretsManager::Secret', 0);
+  });
+
+  test('Postgres secret ARN resolves to the live RDS-managed secret', () => {
+    const { data } = makeApp('mvp');
+    expect(data.postgresSecret.secretArn).toBe(
+      'arn:aws:secretsmanager:us-west-2:572169125554:secret:rds!db-7203cbea-d47e-4dd4-bde1-a5dad938555e-LNdeYB',
+    );
   });
 
   // Regression: rds.DatabaseInstance.secret returns the
@@ -135,9 +145,31 @@ describe('DataStack', () => {
   // tagAppSecret() walks up via .node.scope to find the real Secret.
   // Without this, external-secrets-operator's IRSA policy denies
   // GetSecretValue on the RDS Secret because the tag condition
-  // (llmsafespaces:role=app-secret) never matches.
-  test('RDS Postgres Secret is tagged for IRSA access', () => {
-    const { data } = makeApp('mvp');
+  // (llmsafespaces:role=app-secret) never matches. Exercised here via
+  // the Valkey AUTH token Secret (a plain secretsmanager.Secret, whose
+  // defaultChild already is the CfnSecret -- the simpler branch of
+  // tagAppSecret) since Postgres's secret is RDS-native and imported by
+  // ARN, so CDK never creates or tags it.
+  test('Valkey AUTH token Secret is tagged for IRSA access when TLS is on', () => {
+    const app = new cdk.App();
+    const env = { account: '123456789012', region: 'us-west-2' };
+    const ha = haPostureFor('mvp');
+    const network = new NetworkStack(app, 'tls-Network', { env, tags: {}, ha });
+    const cluster = new ClusterStack(app, 'tls-Cluster', {
+      env, tags: {}, vpc: network.vpc, ha,
+      adminRoleArn: 'arn:aws:iam::123456789012:role/Admin',
+      nodeInstanceTypes: ['m6a.large'],
+      nodeSpot: true,
+      displayRegion: 'us-west-2',
+      awsProfile: 'test',
+      opsRepoUrl: 'https://github.com/example/ops.git',
+      opsRepoBranch: 'main',
+    });
+    const data = new DataStack(app, 'tls-Data', {
+      env, tags: {}, vpc: network.vpc,
+      clusterSecurityGroup: cluster.clusterSecurityGroup,
+      ha, valkeyTls: true,
+    });
     const t = Template.fromStack(data);
     t.hasResourceProperties('AWS::SecretsManager::Secret', {
       Tags: Match.arrayWith([

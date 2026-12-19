@@ -55,9 +55,73 @@ export interface DataStackProps extends cdk.StackProps {
  *
  * Both are reachable only from the EKS cluster security group on their
  * respective ports. Sizing and HA posture are driven by `ha` props.
+ *
+ * ## Postgres: imported, not managed (as of 2026-12-19)
+ *
+ * The original CDK-managed instance (logical ID `Postgres9DC8BB04`,
+ * physical ID `llmsafespaces-data-postgres9dc8bb04-tkotwtdwkvmn`) and its
+ * paired `rds.Credentials.fromGeneratedSecret` Secret
+ * (`LlmSafeSpacesDataPostgresSe-...`) were both deleted on the AWS side
+ * out-of-band during the EKS 1.32->1.35 outage window. Verified live
+ * 2026-12-19: `rds describe-db-instances` returns nothing for the old
+ * identifier; `secretsmanager describe-secret` on the old secret ARN
+ * 404s (ResourceNotFoundException).
+ *
+ * CloudFormation's own model did not agree: `LlmSafeSpaces-Data` stack
+ * events show four separate attempts (05:54, 05:57, 05:59, 06:01 UTC on
+ * 2026-12-19) to update/replace `Postgres9DC8BB04` — including a prior
+ * version of this file that renamed the construct to force a fresh
+ * logical ID — and all four failed identically: CFN tried to resolve the
+ * old instance's `{{resolve:secretsmanager:...}}` MasterUserPassword
+ * dynamic reference (needed to snapshot-then-replace per the removal
+ * policy) and got `ResourceNotFoundException` because that secret is
+ * also gone. Each attempt rolled back to `UPDATE_ROLLBACK_COMPLETE`,
+ * leaving `Postgres9DC8BB04` and its SecretTargetAttachment stuck in
+ * CFN's model as `UPDATE_COMPLETE`/`CREATE_COMPLETE` for resources that
+ * do not physically exist. A second blocker compounds this: the stack's
+ * `Postgres9DC8BB04` CFN export is still consumed by `MonitoringStack`'s
+ * cross-stack reference, so CFN also refuses to delete it for that
+ * reason alone ("Delete canceled... in use by LlmSafeSpaces-Monitoring").
+ *
+ * Given that: no further CDK/CFN-native recreation of `Postgres9DC8BB04`
+ * is attempted here. The user created a genuinely new instance manually,
+ * outside CDK: `llmsafespaces-data-postgres-manual` (confirmed live,
+ * `available`, Postgres 17.10, db.t4g.micro, 20GB GP3 encrypted,
+ * single-AZ, 7-day backups — matches the original's config). It uses
+ * RDS-native managed master-user-password (an `AWS::RDS::DBInstance`
+ * with `ManageMasterUserPassword`, auto-rotating every 7 days) rather
+ * than a CDK-owned Secrets Manager secret, and is tagged
+ * `llmsafespaces:role=app-secret` directly on the RDS-managed secret so
+ * the ExternalSecrets IRSA role (scoped by that resource tag) can read it
+ * — confirmed live.
+ *
+ * `this.postgres` below is imported via `fromDatabaseInstanceAttributes`,
+ * which creates ZERO CloudFormation resources: CDK claims no lifecycle
+ * ownership, so a future `cdk deploy` of this stack can never attempt to
+ * create, modify, or delete the manual instance. It still implements
+ * `IDatabaseInstance`, which is all `MonitoringStack.buildRdsAlarms` and
+ * `bin/app.ts` need (the CloudWatch `metric*` helpers + `dbInstanceEndpointAddress`).
+ * `this.postgresSecret` is imported by ARN for the same reason — it is
+ * the real, live, rotating RDS-managed secret; CDK does not own or tag
+ * it (the tag is already correct and applied by whoever created the
+ * instance, not by this code).
+ *
+ * The dead `Postgres9DC8BB04` logical resource and its secret are
+ * deliberately left out of this file's model entirely, rather than kept
+ * and marked for deletion: CDK would otherwise re-attempt the same
+ * replace-on-deploy that has failed four times tonight, for a resource
+ * that is already gone. The CFN-side cleanup of that stuck logical
+ * resource (and the cross-stack export blocking its removal) is a
+ * separate, stack-level operation — likely a targeted `UpdateStack`
+ * removing both the resource and the Monitoring export consumer, done
+ * by a human or a dedicated follow-up — and is out of scope for this
+ * reconciliation, which is about CDK's *source* model, not live-account
+ * stack surgery. `cdk diff` against the live stack is expected to show
+ * this gap explicitly (see repo README / task report) rather than hide
+ * it.
  */
 export class DataStack extends cdk.Stack {
-  public readonly postgres: rds.DatabaseInstance;
+  public readonly postgres: rds.IDatabaseInstance;
   public readonly postgresSecret: secretsmanager.ISecret;
   public readonly valkey: elasticache.CfnReplicationGroup;
   /**
@@ -71,17 +135,15 @@ export class DataStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: DataStackProps) {
     super(scope, id, props);
 
-    this.postgres = this.buildPostgres(props);
-    this.postgresSecret = this.postgres.secret!;
-
-    // Tag the RDS-managed Secret so the IRSA role for
-    // external-secrets-operator (scoped via `llmsafespaces:role=app-secret`
-    // tag condition) can read it. Doing this in DataStack rather than
-    // PlatformStack — cross-stack tag mutation on imported ISecrets
-    // doesn't propagate. Even within the same stack, `Tags.of(ISecret)`
-    // doesn't reach the underlying CfnSecret because the secret is an
-    // interface ref; we need the raw L1 resource.
-    tagAppSecret(this.postgresSecret);
+    this.postgres = this.importPostgres();
+    this.postgresSecret = secretsmanager.Secret.fromSecretCompleteArn(
+      this,
+      'PostgresManualSecret',
+      // RDS-managed master-user-password secret for
+      // llmsafespaces-data-postgres-manual. Imported by ARN, not created
+      // or tagged here — see the class doc comment above for why.
+      'arn:aws:secretsmanager:us-west-2:572169125554:secret:rds!db-7203cbea-d47e-4dd4-bde1-a5dad938555e-LNdeYB',
+    );
 
     const valkey = this.buildValkey(props);
     this.valkey = valkey.replicationGroup;
@@ -93,40 +155,40 @@ export class DataStack extends cdk.Stack {
     this.emitOutputs(props.valkeyTls);
   }
 
-  private buildPostgres(props: DataStackProps): rds.DatabaseInstance {
-    const sg = new ec2.SecurityGroup(this, 'PostgresSg', {
-      vpc: props.vpc,
-      description: 'RDS Postgres - EKS pods only',
-      allowAllOutbound: false,
-    });
-    sg.addIngressRule(
-      ec2.Peer.securityGroupId(props.clusterSecurityGroup.securityGroupId),
-      ec2.Port.tcp(5432),
-      'EKS pods to Postgres',
+  /**
+   * Import the manually-created Postgres instance by attribute, claiming
+   * no CFN lifecycle ownership. See the class doc comment for why.
+   *
+   * All values below were read live from `aws rds describe-db-instances`
+   * on 2026-12-19 and cross-checked against the live `cluster-config`
+   * Flux ConfigMap (`POSTGRES_HOST` / `POSTGRES_SECRET_ARN`), which
+   * agree. Re-verify before trusting this if it's been a while --
+   * nothing stops a future manual recreation from changing the
+   * identifier, endpoint, or security group.
+   *
+   * No security group is created here (there is nothing to attach it
+   * to): `sg-09185f9a2465392ff` is the SG the manual instance already
+   * has, already permitting EKS-pod ingress on 5432 -- CDK does not own
+   * or modify it, it's passed through purely so `IDatabaseInstance`'s
+   * `connections` is accurate for anything that inspects it.
+   */
+  private importPostgres(): rds.IDatabaseInstance {
+    const sg = ec2.SecurityGroup.fromSecurityGroupId(
+      this,
+      'PostgresManualSg',
+      'sg-09185f9a2465392ff',
+      { mutable: false },
     );
 
-    return new rds.DatabaseInstance(this, 'Postgres', {
+    return rds.DatabaseInstance.fromDatabaseInstanceAttributes(this, 'PostgresManual', {
+      instanceIdentifier: 'llmsafespaces-data-postgres-manual',
+      instanceEndpointAddress:
+        'llmsafespaces-data-postgres-manual.cpeq4aegqba3.us-west-2.rds.amazonaws.com',
+      port: 5432,
+      securityGroups: [sg],
       engine: rds.DatabaseInstanceEngine.postgres({
-        // PostgresEngineVersion.of(version, majorVersion) bypasses CDK's
-        // hardcoded version enum, which lags RDS by months. RDS retires
-        // minor versions on a rolling schedule; pinning to a CDK enum
-        // breaks new deploys when the retired version is removed.
         version: rds.PostgresEngineVersion.of('17.10', '17'),
       }),
-      instanceType: ec2.InstanceType.of(ec2.InstanceClass.T4G, ec2.InstanceSize.MICRO),
-      vpc: props.vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
-      multiAz: props.ha.rdsMultiAz,
-      allocatedStorage: 20,
-      maxAllocatedStorage: 100,
-      storageType: rds.StorageType.GP3,
-      storageEncrypted: true,
-      credentials: rds.Credentials.fromGeneratedSecret('llmsafespaces_admin'),
-      databaseName: 'llmsafespaces',
-      securityGroups: [sg],
-      backupRetention: cdk.Duration.days(props.ha.rdsBackupRetentionDays),
-      deletionProtection: props.ha.rdsDeletionProtection,
-      removalPolicy: cdk.RemovalPolicy.SNAPSHOT,
     });
   }
 
