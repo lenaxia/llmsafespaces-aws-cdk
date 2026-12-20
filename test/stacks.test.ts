@@ -340,6 +340,24 @@ describe('PlatformStack', () => {
     expect(cluster.bedrockInvokeRole.roleArn).toBeDefined();
   });
 
+  test('cluster-config ConfigMap carries BEDROCK_REGION equal to the stack region', () => {
+    const { platform } = makeApp('mvp');
+    const t = Template.fromStack(platform);
+    const template = t.toJSON();
+    const resources = template.Resources as Record<string, { Type: string; Properties?: { Manifest?: { 'Fn::Join'?: [string, unknown[]] } } }>;
+    const manifestJoins = Object.values(resources)
+      .filter((r) => r.Type === 'Custom::AWSCDK-EKS-KubernetesResource')
+      .map((r) => r.Properties?.Manifest?.['Fn::Join']?.[1] ?? [])
+      .map((parts) => (parts as unknown[]).filter((p) => typeof p === 'string').join(''));
+    const clusterConfigManifest = manifestJoins.find((m) => m.includes('"name":"cluster-config"'));
+    expect(clusterConfigManifest).toBeDefined();
+    // this.region in PlatformStack synthesizes to the literal region
+    // string for a concretely-env-scoped stack (makeApp passes a fixed
+    // env.region), confirming BEDROCK_REGION really carries the
+    // deployment region rather than an unresolved CDK token.
+    expect(clusterConfigManifest).toContain('"BEDROCK_REGION":"us-west-2"');
+  });
+
   test('ACM cert configured for the hostname', () => {
     const { platform } = makeApp('mvp');
     const t = Template.fromStack(platform);
