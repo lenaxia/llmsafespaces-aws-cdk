@@ -245,15 +245,6 @@ export class PlatformStack extends cdk.Stack {
           EXTERNAL_SECRETS_ROLE_ARN: props.externalSecretsRoleArn,
           BEDROCK_INVOKE_ROLE_ARN: props.bedrockInvokeRoleArn,
 
-          // Bedrock-via-IRSA: the region workspace pods set AWS_REGION
-          // to (controller/internal/workspace/reconciler.go's
-          // BedrockRegion field, wired via --bedrock-region). this.region
-          // is the stack's own deployment region — the SAME region
-          // BEDROCK_INVOKE_MODEL_ARNS in cluster-stack.ts scopes its
-          // inference-profile ARNs to, by construction (one token, not a
-          // second context key that could drift from the first).
-          BEDROCK_REGION: this.region,
-
           // ACM
           ACM_CERT_ARN: this.certificate.certificateArn,
 
