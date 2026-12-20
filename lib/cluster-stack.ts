@@ -16,6 +16,31 @@ import { Construct } from 'constructs';
 import { HaPosture } from './config';
 import { buildGvisorInstaller } from './gvisor-installer';
 
+/**
+ * Inference-profile ARNs allowlisted for Bedrock-via-IRSA invocation.
+ * Live-verified (design doc §6.2, account 572169125554, us-west-2):
+ * every current Anthropic Claude model on Bedrock in this account
+ * supports ONLY the INFERENCE_PROFILE inference type — a
+ * foundation-model ARN alone authorizes nothing invocable. Using two
+ * currently-ACTIVE, non-legacy models (Sonnet 4.6, Opus 4.8) as the
+ * initial allowlist; extend/narrow this list to change which models
+ * are available, independent of the role/trust-policy code above it.
+ *
+ * NOTE (design §6.2/§8 point 3, still open): an inference-profile
+ * invocation may also require `bedrock:InvokeModel*` permission on the
+ * underlying regional foundation-model ARN(s) the profile fans out to.
+ * This was flagged, not tested, in the design's read-only verification
+ * pass. Before the first real deploy of this role, run one real
+ * `InvokeModel` call against a role scoped ONLY to the inference-profile
+ * ARNs below to confirm whether the foundation-model ARNs need adding.
+ */
+function BEDROCK_INVOKE_MODEL_ARNS(account: string, region: string): string[] {
+  return [
+    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-sonnet-4-6`,
+    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-opus-4-8`,
+  ];
+}
+
 export interface ClusterStackProps extends cdk.StackProps {
   readonly vpc: ec2.IVpc;
   readonly ha: HaPosture;
@@ -64,6 +89,8 @@ export class ClusterStack extends cdk.Stack {
   public readonly clusterSecurityGroup: ec2.ISecurityGroup;
   /** IAM role with permission to read Secrets Manager via IRSA. */
   public readonly externalSecretsRole: iam.Role;
+  /** IAM role with permission to invoke allowlisted Bedrock models via IRSA. */
+  public readonly bedrockInvokeRole: iam.Role;
 
   constructor(scope: Construct, id: string, props: ClusterStackProps) {
     super(scope, id, props);
@@ -76,6 +103,7 @@ export class ClusterStack extends cdk.Stack {
     this.installEbsCsiDriver();
     const albController = this.installAlbController(nodeGroup);
     this.externalSecretsRole = this.buildExternalSecretsRole();
+    this.bedrockInvokeRole = this.buildBedrockInvokeRole();
     this.installFlux(nodeGroup, albController, props);
 
     const gvisorInstaller = buildGvisorInstaller(this.cluster);
@@ -254,6 +282,69 @@ export class ClusterStack extends cdk.Stack {
   }
 
   /**
+   * IRSA role for Bedrock-via-IRSA inference (opencode's built-in
+   * `amazon-bedrock` provider). Design: `bedrock-irsa-design-sketch.md`
+   * (threads 169/170/176), synth-verified in that doc's §7.1.
+   *
+   * One shared role for every workspace agentd pod, not per-workspace —
+   * the blast-radius control is the IAM *policy's* model-ARN allowlist
+   * below, not per-tenant role/trust-condition isolation (design §1,
+   * reconfirmed §7.2 after the user's explicit sign-off on the wildcard
+   * trust scope 2026-12-20).
+   *
+   * Trust condition: `StringLike` on the per-workspace ServiceAccount
+   * pattern this cluster actually uses — `bootstrapSAName()` in
+   * controller/internal/workspace/constants.go names every workspace
+   * pod's ServiceAccount `workspace-<workspaceName>` (wired at the pod
+   * spec in pod_builder.go), confirmed live against the running cluster
+   * (design §6.1). `workspace-*` means every current and future
+   * workspace's ServiceAccount can assume this role with zero
+   * additional IAM configuration — the deliberate, user-confirmed
+   * design (§7.2), not a shortcut.
+   *
+   * Policy: scoped to `bedrock:InvokeModel`/`InvokeModelWithResponseStream`
+   * on specific inference-profile ARNs only. Every current-generation
+   * Anthropic Claude model in this account reports
+   * `inferenceTypesSupported: ["INFERENCE_PROFILE"]` ONLY (live-checked,
+   * design §6.2) — a foundation-model-ARN-only policy would authorize
+   * nothing invocable. The allowlist below uses two currently-ACTIVE,
+   * non-legacy models (Sonnet 4.6, Opus 4.8) as the initial set; which
+   * models to allowlist is a product/cost call for the user, not fixed
+   * by this method — adjust BEDROCK_INVOKE_MODEL_ARNS to change it.
+   */
+  private buildBedrockInvokeRole(): iam.Role {
+    const role = new iam.Role(this, 'BedrockInvokeRole', {
+      assumedBy: new iam.FederatedPrincipal(
+        this.cluster.openIdConnectProvider.openIdConnectProviderArn,
+        {
+          StringLike: new cdk.CfnJson(this, 'BedrockInvokeRoleTrust', {
+            value: {
+              [`${this.cluster.clusterOpenIdConnectIssuer}:sub`]:
+                'system:serviceaccount:llmsafespaces:workspace-*',
+            },
+          }),
+          StringEquals: new cdk.CfnJson(this, 'BedrockInvokeRoleAudCondition', {
+            value: {
+              [`${this.cluster.clusterOpenIdConnectIssuer}:aud`]: 'sts.amazonaws.com',
+            },
+          }),
+        },
+        'sts:AssumeRoleWithWebIdentity',
+      ),
+      description: 'IRSA role for workspace agentd pods to invoke allowlisted Bedrock models',
+    });
+
+    role.addToPolicy(new iam.PolicyStatement({
+      sid: 'InvokeAllowlistedClaudeModelsViaInferenceProfile',
+      effect: iam.Effect.ALLOW,
+      actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
+      resources: BEDROCK_INVOKE_MODEL_ARNS(this.account, this.region),
+    }));
+
+    return role;
+  }
+
+  /**
    * Install FluxCD pointing at lenaxia/llmsafespaces-ops-prod.
    *
    * After this lands:
@@ -388,6 +479,9 @@ export class ClusterStack extends cdk.Stack {
     });
     new cdk.CfnOutput(this, 'ExternalSecretsRoleArn', {
       value: this.externalSecretsRole.roleArn,
+    });
+    new cdk.CfnOutput(this, 'BedrockInvokeRoleArn', {
+      value: this.bedrockInvokeRole.roleArn,
     });
   }
 }
