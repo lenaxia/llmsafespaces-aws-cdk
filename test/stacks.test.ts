@@ -56,6 +56,7 @@ function makeApp(tier: 'mvp' | 'prod') {
     valkeyEndpoint: data.valkey.attrPrimaryEndPointAddress,
     hostname: 'safespaces.example.com',
     externalSecretsRoleArn: cluster.externalSecretsRole.roleArn,
+    bedrockInvokeRoleArn: cluster.bedrockInvokeRole.roleArn,
     kubernetesApiHost: 'ABC123.gr7.us-west-2.eks.amazonaws.com',
     imageRefs: {
       api: 'ghcr.io/example/api:1.0.0',
@@ -243,6 +244,77 @@ describe('ClusterStack', () => {
       },
     } as object);
   });
+
+  test('BedrockInvokeRole trust policy uses StringLike + StringEquals siblings (wildcard workspace SA scope)', () => {
+    const { cluster } = makeApp('mvp');
+    const t = Template.fromStack(cluster);
+    t.hasResourceProperties('AWS::IAM::Role', {
+      AssumeRolePolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: 'sts:AssumeRoleWithWebIdentity',
+            Condition: Match.objectLike({
+              StringLike: Match.anyValue(),
+              StringEquals: Match.anyValue(),
+            }),
+          }),
+        ]),
+      },
+    } as object);
+    // The CfnJson custom resources resolving the :sub/:aud conditions
+    // exist (their Fn::Join-token Value can't be pattern-matched as a
+    // plain JSON string by assertions, so presence + a count is the
+    // practical check here; the exact resolved value is confirmed by
+    // the `cdk synth` template inspection below instead).
+    t.resourceCountIs('Custom::AWSCDKCfnJson', 5);
+  });
+
+  test('BedrockInvokeRole trust condition literally synthesizes to the wildcard workspace-SA sub claim', () => {
+    // Belt-and-suspenders on the above: read the real synthesized
+    // template's CfnJson resources directly and decode the Fn::Join
+    // token to the literal strings that go into the CFN parts list,
+    // the same technique the design doc's §7.1 synth verification used.
+    const { cluster } = makeApp('mvp');
+    const t = Template.fromStack(cluster);
+    const template = t.toJSON();
+    const resources = template.Resources as Record<string, { Type: string; Properties?: { Value?: { 'Fn::Join'?: [string, unknown[]] } } }>;
+    const cfnJsonValues = Object.values(resources)
+      .filter((r) => r.Type === 'Custom::AWSCDKCfnJson')
+      .map((r) => r.Properties?.Value?.['Fn::Join']?.[1] ?? [])
+      .map((parts) => (parts as unknown[]).filter((p) => typeof p === 'string').join(''));
+    const subClaimJson = cfnJsonValues.find((v) => v.includes('workspace-*'));
+    expect(subClaimJson).toBeDefined();
+    expect(subClaimJson).toContain('system:serviceaccount:llmsafespaces:workspace-*');
+    // Exercise cluster so it isn't flagged unused if the role-count
+    // assertion above is ever trimmed.
+    expect(cluster.bedrockInvokeRole.roleArn).toBeDefined();
+  });
+
+  test('BedrockInvokeRole policy scopes to InvokeModel/InvokeModelWithResponseStream on inference-profile ARNs only', () => {
+    const { cluster } = makeApp('mvp');
+    const t = Template.fromStack(cluster);
+    t.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Sid: 'InvokeAllowlistedClaudeModelsViaInferenceProfile',
+            Effect: 'Allow',
+            Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
+            Resource: Match.arrayWith([
+              Match.stringLikeRegexp('inference-profile/us\\.anthropic\\.'),
+            ]),
+          }),
+        ]),
+      },
+    } as object);
+  });
+
+  test('BedrockInvokeRole is exposed and emits a CfnOutput for its ARN', () => {
+    const { cluster } = makeApp('mvp');
+    expect(cluster.bedrockInvokeRole.roleArn).toBeDefined();
+    const t = Template.fromStack(cluster);
+    t.hasOutput('BedrockInvokeRoleArn', {});
+  });
 });
 
 describe('PlatformStack', () => {
@@ -250,6 +322,22 @@ describe('PlatformStack', () => {
     const { platform } = makeApp('mvp');
     const t = Template.fromStack(platform);
     t.resourceCountIs('AWS::SecretsManager::Secret', 4);
+  });
+
+  test('cluster-config ConfigMap carries BEDROCK_INVOKE_ROLE_ARN alongside EXTERNAL_SECRETS_ROLE_ARN', () => {
+    const { platform, cluster } = makeApp('mvp');
+    const t = Template.fromStack(platform);
+    const template = t.toJSON();
+    const resources = template.Resources as Record<string, { Type: string; Properties?: { Manifest?: { 'Fn::Join'?: [string, unknown[]] } } }>;
+    const manifestJoins = Object.values(resources)
+      .filter((r) => r.Type === 'Custom::AWSCDK-EKS-KubernetesResource')
+      .map((r) => r.Properties?.Manifest?.['Fn::Join']?.[1] ?? [])
+      .map((parts) => (parts as unknown[]).filter((p) => typeof p === 'string').join(''));
+    const clusterConfigManifest = manifestJoins.find((m) => m.includes('"name":"cluster-config"'));
+    expect(clusterConfigManifest).toBeDefined();
+    expect(clusterConfigManifest).toContain('EXTERNAL_SECRETS_ROLE_ARN');
+    expect(clusterConfigManifest).toContain('BEDROCK_INVOKE_ROLE_ARN');
+    expect(cluster.bedrockInvokeRole.roleArn).toBeDefined();
   });
 
   test('ACM cert configured for the hostname', () => {
@@ -300,6 +388,7 @@ describe('PlatformStack', () => {
       valkeyEndpoint: data.valkey.attrPrimaryEndPointAddress,
       hostname: 'safespaces.example.com',
       externalSecretsRoleArn: cluster.externalSecretsRole.roleArn,
+      bedrockInvokeRoleArn: cluster.bedrockInvokeRole.roleArn,
       kubernetesApiHost: 'ABC123.gr7.us-west-2.eks.amazonaws.com',
       certificateArn: 'arn:aws:acm:us-west-2:111111111111:certificate/deadbeef',
       imageRefs: {
