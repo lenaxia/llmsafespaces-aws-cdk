@@ -63,6 +63,7 @@ class LlmSafeSpacesStage extends cdk.Stage {
       hostname: config.hostname,
       externalSecretsRoleArn: cluster.externalSecretsRole.roleArn,
       bedrockInvokeRoleArn: cluster.bedrockInvokeRole.roleArn,
+      bedrockInvokeModelIds: cluster.bedrockInvokeModelIds,
       // Strip scheme — Cilium's k8sServiceHost expects `host.eks…`, not `https://…`.
       // cluster.cluster.clusterEndpoint is `https://<host>` at synth-time.
       kubernetesApiHost: cdk.Fn.select(1, cdk.Fn.split('//', cluster.cluster.clusterEndpoint)),

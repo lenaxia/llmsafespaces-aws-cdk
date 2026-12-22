@@ -21,6 +21,14 @@ export interface PlatformStackProps extends cdk.StackProps {
   /** ARN of the IRSA role for Bedrock-via-IRSA model invocation. */
   readonly bedrockInvokeRoleArn: string;
   /**
+   * The real, currently-enabled Bedrock model allowlist, derived from
+   * ClusterStack.bedrockInvokeModelIds (CDK/IAM is the single source of
+   * truth -- see that property's doc comment). Written into the
+   * cluster-config ConfigMap so the app can read it instead of keeping
+   * its own hand-synced copy.
+   */
+  readonly bedrockInvokeModelIds: string[];
+  /**
    * EKS API server endpoint (host only, no scheme). Consumed by
    * Cilium's kubeProxyReplacement=true mode which needs to know the
    * apiserver directly, not via the kubernetes.default.svc address
@@ -244,6 +252,7 @@ export class PlatformStack extends cdk.Stack {
           // IAM
           EXTERNAL_SECRETS_ROLE_ARN: props.externalSecretsRoleArn,
           BEDROCK_INVOKE_ROLE_ARN: props.bedrockInvokeRoleArn,
+          BEDROCK_INVOKE_MODEL_IDS: JSON.stringify(props.bedrockInvokeModelIds),
 
           // ACM
           ACM_CERT_ARN: this.certificate.certificateArn,

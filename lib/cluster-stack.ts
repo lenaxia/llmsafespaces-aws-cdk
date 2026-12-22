@@ -157,6 +157,21 @@ export class ClusterStack extends cdk.Stack {
   public readonly externalSecretsRole: iam.Role;
   /** IAM role with permission to invoke allowlisted Bedrock models via IRSA. */
   public readonly bedrockInvokeRole: iam.Role;
+  /**
+   * The real, currently-enabled Bedrock model allowlist (per user decision
+   * 2026-12-22: CDK/IAM stays the single source of truth for this list --
+   * it has to be defined somewhere, and the IAM policy's resource ARNs are
+   * the real, AWS-enforced security boundary -- but the platform app must
+   * DERIVE its own allowlist from this value rather than keeping a second,
+   * hand-synced copy (pkg/secrets/credential_identity.go's
+   * BedrockInvokeModelIDs). Flows through to the platform the same way
+   * BedrockInvokeRoleArn already does: PlatformStack reads this property
+   * and writes it into the cluster-config ConfigMap (a new
+   * BEDROCK_INVOKE_MODEL_IDS key, JSON-encoded) for ensureBedrockCredential
+   * (api/internal/app/secrets_adapters.go) to read at API startup instead
+   * of using its own hardcoded Go slice.
+   */
+  public readonly bedrockInvokeModelIds: string[];
   /** IAM role for the Tunnels (tunnels.lab.aws.dev) AWS-mode sidecar on the frontend Pod. */
   public readonly tunnelsSidecarRole: iam.Role;
 
@@ -172,6 +187,7 @@ export class ClusterStack extends cdk.Stack {
     const albController = this.installAlbController(nodeGroup);
     this.externalSecretsRole = this.buildExternalSecretsRole();
     this.bedrockInvokeRole = this.buildBedrockInvokeRole();
+    this.bedrockInvokeModelIds = BEDROCK_INVOKE_MODEL_IDS().map((id) => `us.${id}`);
     this.tunnelsSidecarRole = this.buildTunnelsSidecarRole();
     this.installFlux(nodeGroup, albController, props);
 
