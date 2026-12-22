@@ -26,14 +26,62 @@ import { buildGvisorInstaller } from './gvisor-installer';
  * initial allowlist; extend/narrow this list to change which models
  * are available, independent of the role/trust-policy code above it.
  *
- * NOTE (design §6.2/§8 point 3, still open): an inference-profile
- * invocation may also require `bedrock:InvokeModel*` permission on the
- * underlying regional foundation-model ARN(s) the profile fans out to.
- * This was flagged, not tested, in the design's read-only verification
- * pass. Before the first real deploy of this role, run one real
- * `InvokeModel` call against a role scoped ONLY to the inference-profile
- * ARNs below to confirm whether the foundation-model ARNs need adding.
+ * RESOLVED 2026-12-22 (the design's own flagged-but-untested
+ * question, §6.2/§8 point 3): yes, the underlying regional
+ * foundation-model ARNs ALSO need bedrock:InvokeModel* permission,
+ * confirmed by a real failed invocation from a real workspace pod:
+ * "User: .../BedrockInvokeRole/... is not authorized to perform:
+ * bedrock:InvokeModelWithResponseStream on resource:
+ * arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-4-6
+ * because no identity-based policy allows the
+ * bedrock:InvokeModelWithResponseStream action" -- the role had only
+ * the inference-profile ARN, and the inference profile's own routing
+ * fanned the request out to a foundation-model ARN in a DIFFERENT
+ * region (us-east-1) than the profile's home region (us-west-2),
+ * which an inference-profile-only policy cannot anticipate or scope
+ * with a single wildcard-free ARN.
+ *
+ * The real destination-region list is authoritative per model, per
+ * source region, and not inferable from the profile's "us." prefix
+ * alone (AWS's own docs: "Don't rely on the geographic prefix in an
+ * inference profile ID alone to determine where requests can be
+ * routed" -- this is a genuinely-general AWS note, not foreshadowing
+ * a known failure mode on these two models). Queried directly via the
+ * real `aws bedrock get-inference-profile --region us-west-2` API
+ * (the authoritative method AWS's own docs recommend) for each model
+ * in BEDROCK_INVOKE_MODEL_ARNS, rather than assumed: both
+ * us.anthropic.claude-sonnet-4-6 and us.anthropic.claude-opus-4-8
+ * resolve, from this account/source-region, to exactly
+ * [us-east-1, us-east-2, us-west-2] foundation-model ARNs -- re-query
+ * before adding a new model to BEDROCK_INVOKE_MODEL_ARNS, since this
+ * set is not guaranteed stable across models or if AWS changes a
+ * profile's destination-Region list over time.
  */
+function BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS(): string[] {
+  return ['us-east-1', 'us-east-2', 'us-west-2'];
+}
+
+function BEDROCK_INVOKE_MODEL_IDS(): string[] {
+  return ['anthropic.claude-sonnet-4-6', 'anthropic.claude-opus-4-8'];
+}
+
+/** Foundation-model ARNs the inference profiles above can fan out to
+ * (see BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS's comment for how this
+ * was determined). Foundation-model ARNs carry no account segment
+ * (they are AWS-owned, not account-owned resources) -- `account` is
+ * unused here but kept as a parameter for signature symmetry with
+ * BEDROCK_INVOKE_MODEL_ARNS and in case a future model requires an
+ * account-scoped custom-model ARN instead. */
+function BEDROCK_INVOKE_FOUNDATION_MODEL_ARNS(_account: string): string[] {
+  const arns: string[] = [];
+  for (const region of BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS()) {
+    for (const modelId of BEDROCK_INVOKE_MODEL_IDS()) {
+      arns.push(`arn:aws:bedrock:${region}::foundation-model/${modelId}`);
+    }
+  }
+  return arns;
+}
+
 function BEDROCK_INVOKE_MODEL_ARNS(account: string, region: string): string[] {
   return [
     `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-sonnet-4-6`,
@@ -342,6 +390,17 @@ export class ClusterStack extends cdk.Stack {
       effect: iam.Effect.ALLOW,
       actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
       resources: BEDROCK_INVOKE_MODEL_ARNS(this.account, this.region),
+    }));
+
+    // Resolves the design's own flagged-but-untested §6.2/§8 point 3 --
+    // see BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS's comment above for the
+    // real failed-invocation evidence and the authoritative
+    // get-inference-profile query this ARN set came from.
+    role.addToPolicy(new iam.PolicyStatement({
+      sid: 'InvokeAllowlistedClaudeModelsViaUnderlyingFoundationModel',
+      effect: iam.Effect.ALLOW,
+      actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
+      resources: BEDROCK_INVOKE_FOUNDATION_MODEL_ARNS(this.account),
     }));
 
     return role;
