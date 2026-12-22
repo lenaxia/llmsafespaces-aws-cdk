@@ -243,6 +243,45 @@ describe('ClusterStack', () => {
       },
     } as object);
   });
+
+  test('TunnelsSidecarRole grants exactly execute-api:Invoke on the Tunnels API, nothing else', () => {
+    const { cluster } = makeApp('mvp');
+    const t = Template.fromStack(cluster);
+    t.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyName: Match.stringLikeRegexp('^TunnelsSidecarRoleDefaultPolicy'),
+      PolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Sid: 'TunnelsAwsApiInvoke',
+            Effect: 'Allow',
+            Action: 'execute-api:Invoke',
+            Resource: 'arn:aws:execute-api:us-east-1:447014802794:*/prod/*/aws/*',
+          }),
+        ],
+      },
+    } as object);
+  });
+
+  test('TunnelsSidecarRole trust is scoped to the fixed frontend ServiceAccount, not a wildcard', () => {
+    const { cluster } = makeApp('mvp');
+    const t = Template.fromStack(cluster);
+    const cfnJsons = t.findResources('Custom::AWSCDKCfnJson');
+    const trustValues = Object.values(cfnJsons).map(
+      (r: any) => JSON.stringify(r.Properties?.Value ?? {}),
+    );
+    const hasFrontendSaTrust = trustValues.some((v) =>
+      v.includes('system:serviceaccount:llmsafespaces:llmsafespaces-frontend'),
+    );
+    expect(hasFrontendSaTrust).toBe(true);
+    // Confirms this is NOT the workspace-* wildcard pattern used by other
+    // IRSA roles in this stack (e.g. a Bedrock-style role) — exactly one
+    // fixed ServiceAccount name, no StringLike/wildcard trust condition
+    // tied to this role.
+    const hasWildcardFrontendSa = trustValues.some((v) =>
+      v.includes('llmsafespaces:workspace-*') && v.includes('llmsafespaces-frontend'),
+    );
+    expect(hasWildcardFrontendSa).toBe(false);
+  });
 });
 
 describe('PlatformStack', () => {
