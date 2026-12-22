@@ -62,7 +62,13 @@ function BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS(): string[] {
 }
 
 function BEDROCK_INVOKE_MODEL_IDS(): string[] {
-  return ['anthropic.claude-sonnet-4-6', 'anthropic.claude-opus-4-8'];
+  return [
+    'anthropic.claude-sonnet-5-5',
+    'anthropic.claude-sonnet-5-6',
+    'anthropic.claude-opus-5-5',
+    'anthropic.claude-opus-5-6',
+    'anthropic.claude-haiku-5-5',
+  ];
 }
 
 /** Foundation-model ARNs the inference profiles above can fan out to
@@ -84,8 +90,20 @@ function BEDROCK_INVOKE_FOUNDATION_MODEL_ARNS(_account: string): string[] {
 
 function BEDROCK_INVOKE_MODEL_ARNS(account: string, region: string): string[] {
   return [
-    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-sonnet-4-6`,
-    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-opus-4-8`,
+    // Per explicit user instruction 2026-12-22: no 4.6/4.8-generation
+    // models anymore, only 5.5 or later. Removed
+    // us.anthropic.claude-sonnet-4-6 and us.anthropic.claude-opus-4-8;
+    // added every currently-ACTIVE 5.5+ Sonnet/Opus/Haiku profile
+    // (confirmed via `aws bedrock list-inference-profiles --region
+    // us-west-2 --type-equals SYSTEM_DEFINED`, re-verify that list
+    // before trusting this comment -- new profiles can appear over
+    // time). Fable is a separate model family, not Sonnet/Opus/Haiku;
+    // left out unless asked for.
+    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-sonnet-5-5`,
+    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-sonnet-5-6`,
+    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-opus-5-5`,
+    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-opus-5-6`,
+    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-haiku-5-5`,
   ];
 }
 
