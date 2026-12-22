@@ -91,6 +91,8 @@ export class ClusterStack extends cdk.Stack {
   public readonly externalSecretsRole: iam.Role;
   /** IAM role with permission to invoke allowlisted Bedrock models via IRSA. */
   public readonly bedrockInvokeRole: iam.Role;
+  /** IAM role for the Tunnels (tunnels.lab.aws.dev) AWS-mode sidecar on the frontend Pod. */
+  public readonly tunnelsSidecarRole: iam.Role;
 
   constructor(scope: Construct, id: string, props: ClusterStackProps) {
     super(scope, id, props);
@@ -104,6 +106,7 @@ export class ClusterStack extends cdk.Stack {
     const albController = this.installAlbController(nodeGroup);
     this.externalSecretsRole = this.buildExternalSecretsRole();
     this.bedrockInvokeRole = this.buildBedrockInvokeRole();
+    this.tunnelsSidecarRole = this.buildTunnelsSidecarRole();
     this.installFlux(nodeGroup, albController, props);
 
     const gvisorInstaller = buildGvisorInstaller(this.cluster);
@@ -345,6 +348,47 @@ export class ClusterStack extends cdk.Stack {
   }
 
   /**
+   * IRSA role for the Tunnels (tunnels.lab.aws.dev) AWS-mode sidecar running
+   * alongside the LLMSafeSpaces frontend Pod. Design:
+   * tunnels-irsa-design-sketch.md.
+   *
+   * Grants exactly the permission Tunnels' own CLI says `--aws` mode needs
+   * (`tunnel aws policy`, re-verified live 2026-12-22): execute-api:Invoke on
+   * Tunnels' own API Gateway in its service account (447014802794), nothing
+   * broader. Trust is a FIXED ServiceAccount
+   * (system:serviceaccount:llmsafespaces:llmsafespaces-frontend) — not a
+   * wildcard like the workspace-* Bedrock role above — since the frontend is
+   * a singleton Deployment, not a per-workspace sandbox.
+   */
+  private buildTunnelsSidecarRole(): iam.Role {
+    const role = new iam.Role(this, 'TunnelsSidecarRole', {
+      assumedBy: new iam.FederatedPrincipal(
+        this.cluster.openIdConnectProvider.openIdConnectProviderArn,
+        {
+          StringEquals: new cdk.CfnJson(this, 'TunnelsSidecarRoleTrust', {
+            value: {
+              [`${this.cluster.clusterOpenIdConnectIssuer}:sub`]:
+                'system:serviceaccount:llmsafespaces:llmsafespaces-frontend',
+              [`${this.cluster.clusterOpenIdConnectIssuer}:aud`]: 'sts.amazonaws.com',
+            },
+          }),
+        },
+        'sts:AssumeRoleWithWebIdentity',
+      ),
+      description: 'IRSA role for the Tunnels AWS-mode sidecar on the LLMSafeSpaces frontend Pod',
+    });
+
+    role.addToPolicy(new iam.PolicyStatement({
+      sid: 'TunnelsAwsApiInvoke',
+      effect: iam.Effect.ALLOW,
+      actions: ['execute-api:Invoke'],
+      resources: ['arn:aws:execute-api:us-east-1:447014802794:*/prod/*/aws/*'],
+    }));
+
+    return role;
+  }
+
+  /**
    * Install FluxCD pointing at lenaxia/llmsafespaces-ops-prod.
    *
    * After this lands:
@@ -482,6 +526,10 @@ export class ClusterStack extends cdk.Stack {
     });
     new cdk.CfnOutput(this, 'BedrockInvokeRoleArn', {
       value: this.bedrockInvokeRole.roleArn,
+    });
+
+    new cdk.CfnOutput(this, 'TunnelsSidecarRoleArn', {
+      value: this.tunnelsSidecarRole.roleArn,
     });
   }
 }

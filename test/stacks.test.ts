@@ -265,8 +265,11 @@ describe('ClusterStack', () => {
     // exist (their Fn::Join-token Value can't be pattern-matched as a
     // plain JSON string by assertions, so presence + a count is the
     // practical check here; the exact resolved value is confirmed by
-    // the `cdk synth` template inspection below instead).
-    t.resourceCountIs('Custom::AWSCDKCfnJson', 5);
+    // the `cdk synth` template inspection below instead). 5 pre-existing
+    // (incl. externalSecretsRole + BedrockInvokeRole's 2) + 1 for
+    // TunnelsSidecarRole's single StringEquals condition (no separate
+    // :aud CfnJson -- its trust combines :sub/:aud into one condition).
+    t.resourceCountIs('Custom::AWSCDKCfnJson', 6);
   });
 
   test('BedrockInvokeRole trust condition literally synthesizes to the wildcard workspace-SA sub claim', () => {
