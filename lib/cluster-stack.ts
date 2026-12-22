@@ -64,6 +64,8 @@ export class ClusterStack extends cdk.Stack {
   public readonly clusterSecurityGroup: ec2.ISecurityGroup;
   /** IAM role with permission to read Secrets Manager via IRSA. */
   public readonly externalSecretsRole: iam.Role;
+  /** IAM role for the Tunnels (tunnels.lab.aws.dev) AWS-mode sidecar on the frontend Pod. */
+  public readonly tunnelsSidecarRole: iam.Role;
 
   constructor(scope: Construct, id: string, props: ClusterStackProps) {
     super(scope, id, props);
@@ -76,6 +78,7 @@ export class ClusterStack extends cdk.Stack {
     this.installEbsCsiDriver();
     const albController = this.installAlbController(nodeGroup);
     this.externalSecretsRole = this.buildExternalSecretsRole();
+    this.tunnelsSidecarRole = this.buildTunnelsSidecarRole();
     this.installFlux(nodeGroup, albController, props);
 
     const gvisorInstaller = buildGvisorInstaller(this.cluster);
@@ -254,6 +257,62 @@ export class ClusterStack extends cdk.Stack {
   }
 
   /**
+   * IRSA role for the Tunnels (tunnels.lab.aws.dev) AWS-mode sidecar running
+   * alongside the LLMSafeSpaces frontend Pod. Design:
+   * tunnels-irsa-design-sketch.md.
+   *
+   * Grants exactly the permission Tunnels' own CLI says `--aws` mode needs
+   * (`tunnel aws policy`, re-verified live 2026-12-22): execute-api:Invoke on
+   * Tunnels' own API Gateway in its service account (447014802794), nothing
+   * else. This role has no relationship to ExternalSecretsRole or any other
+   * IRSA role in this stack — separate permissions, separate trust scope,
+   * kept as a separate role for blast-radius isolation.
+   *
+   * Trust condition is scoped to a single, fixed ServiceAccount name
+   * (`llmsafespaces-frontend`) via StringEquals, not a wildcard — the
+   * frontend is a singleton Deployment, not a per-workspace sandbox, so
+   * there is exactly one ServiceAccount that should ever assume this role.
+   * This SA does not exist in the chart yet; it must be added alongside this
+   * role (see design doc §3) before IRSA can actually take effect.
+   *
+   * NOT yet deployed. NOT yet wired to a real Helm change in this repo —
+   * the frontend sidecar container, the new ServiceAccount, and the
+   * values.yaml wiring belong in a separate LLMSafeSpaces PR, consuming
+   * this role's output ARN (see emitOutputs below), the same cross-repo
+   * hand-off pattern already used for ExternalSecretsRoleArn. That PR is
+   * explicitly out of scope for this task (design + CDK diff/PR only, per
+   * the orchestrator's correction received 2026-12-22 — no deploy, no
+   * merge, no `tunnel aws onboard` attempt).
+   */
+  private buildTunnelsSidecarRole(): iam.Role {
+    const role = new iam.Role(this, 'TunnelsSidecarRole', {
+      assumedBy: new iam.FederatedPrincipal(
+        this.cluster.openIdConnectProvider.openIdConnectProviderArn,
+        {
+          StringEquals: new cdk.CfnJson(this, 'TunnelsSidecarRoleTrust', {
+            value: {
+              [`${this.cluster.clusterOpenIdConnectIssuer}:sub`]:
+                'system:serviceaccount:llmsafespaces:llmsafespaces-frontend',
+              [`${this.cluster.clusterOpenIdConnectIssuer}:aud`]: 'sts.amazonaws.com',
+            },
+          }),
+        },
+        'sts:AssumeRoleWithWebIdentity',
+      ),
+      description: 'IRSA role for the Tunnels AWS-mode sidecar on the LLMSafeSpaces frontend Pod',
+    });
+
+    role.addToPolicy(new iam.PolicyStatement({
+      sid: 'TunnelsAwsApiInvoke',
+      effect: iam.Effect.ALLOW,
+      actions: ['execute-api:Invoke'],
+      resources: ['arn:aws:execute-api:us-east-1:447014802794:*/prod/*/aws/*'],
+    }));
+
+    return role;
+  }
+
+  /**
    * Install FluxCD pointing at lenaxia/llmsafespaces-ops-prod.
    *
    * After this lands:
@@ -388,6 +447,9 @@ export class ClusterStack extends cdk.Stack {
     });
     new cdk.CfnOutput(this, 'ExternalSecretsRoleArn', {
       value: this.externalSecretsRole.roleArn,
+    });
+    new cdk.CfnOutput(this, 'TunnelsSidecarRoleArn', {
+      value: this.tunnelsSidecarRole.roleArn,
     });
   }
 }
