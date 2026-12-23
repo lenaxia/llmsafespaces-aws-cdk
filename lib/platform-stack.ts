@@ -252,7 +252,22 @@ export class PlatformStack extends cdk.Stack {
           // IAM
           EXTERNAL_SECRETS_ROLE_ARN: props.externalSecretsRoleArn,
           BEDROCK_INVOKE_ROLE_ARN: props.bedrockInvokeRoleArn,
-          BEDROCK_INVOKE_MODEL_IDS: JSON.stringify(props.bedrockInvokeModelIds),
+          // Comma-separated, NOT JSON.stringify (2026-12-23 incident: a
+          // JSON-array-shaped string substituted via Flux's postBuild
+          // substituteFrom into the HelmRelease's quoted
+          // `invokeModelIds: "${BEDROCK_INVOKE_MODEL_IDS}"` scalar got
+          // re-parsed by YAML as a flow SEQUENCE, not a string — Helm's
+          // `| quote` then rendered that slice with Go's default %v
+          // formatting, which api/internal/app/secrets_adapters.go's
+          // resolveBedrockInvokeModelIDs's json.Unmarshal correctly
+          // rejected as invalid JSON, silently falling back to the
+          // hardcoded allowlist (fail-open, so this was never a user-
+          // visible outage, but the dynamic-derivation fix was not
+          // actually active). A comma-separated string has no
+          // YAML-significant characters to be reinterpreted — same
+          // format class as BEDROCK_INVOKE_ROLE_ARN above, which never
+          // hit this because a single ARN is never array-shaped.
+          BEDROCK_INVOKE_MODEL_IDS: props.bedrockInvokeModelIds.join(','),
 
           // ACM
           ACM_CERT_ARN: this.certificate.certificateArn,

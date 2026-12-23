@@ -57,6 +57,7 @@ function makeApp(tier: 'mvp' | 'prod') {
     hostname: 'safespaces.example.com',
     externalSecretsRoleArn: cluster.externalSecretsRole.roleArn,
     bedrockInvokeRoleArn: cluster.bedrockInvokeRole.roleArn,
+    bedrockInvokeModelIds: cluster.bedrockInvokeModelIds,
     kubernetesApiHost: 'ABC123.gr7.us-west-2.eks.amazonaws.com',
     imageRefs: {
       api: 'ghcr.io/example/api:1.0.0',
@@ -343,6 +344,39 @@ describe('PlatformStack', () => {
     expect(cluster.bedrockInvokeRole.roleArn).toBeDefined();
   });
 
+  // Regression test for the real 2026-12-23 live incident: a
+  // JSON.stringify'd array value substituted via Flux's postBuild
+  // substituteFrom into the HelmRelease's quoted
+  // `invokeModelIds: "${BEDROCK_INVOKE_MODEL_IDS}"` scalar got
+  // re-parsed by YAML as a flow sequence instead of a string, and
+  // Helm's `| quote` template function rendered that sequence with
+  // Go's default %v formatting -- a string resolveBedrockInvokeModelIDs
+  // (api/internal/app/secrets_adapters.go, the LLMSafeSpaces repo)
+  // correctly rejected and fell back from. Comma-separated has no
+  // YAML-significant characters ("[", "]", '"') for the substitution
+  // to reinterpret.
+  test('cluster-config ConfigMap carries BEDROCK_INVOKE_MODEL_IDS as a comma-separated string, not a JSON array', () => {
+    const { platform, cluster } = makeApp('mvp');
+    const t = Template.fromStack(platform);
+    const template = t.toJSON();
+    const resources = template.Resources as Record<string, { Type: string; Properties?: { Manifest?: { 'Fn::Join'?: [string, unknown[]] } } }>;
+    const manifestJoins = Object.values(resources)
+      .filter((r) => r.Type === 'Custom::AWSCDK-EKS-KubernetesResource')
+      .map((r) => r.Properties?.Manifest?.['Fn::Join']?.[1] ?? [])
+      .map((parts) => (parts as unknown[]).filter((p) => typeof p === 'string').join(''));
+    const clusterConfigManifest = manifestJoins.find((m) => m.includes('"name":"cluster-config"'));
+    expect(clusterConfigManifest).toBeDefined();
+    expect(cluster.bedrockInvokeModelIds.length).toBeGreaterThan(0);
+    const expectedCommaJoined = cluster.bedrockInvokeModelIds.join(',');
+    // The ConfigMap manifest is itself JSON (CDK's own Kubernetes
+    // resource serialization), so the VALUE must appear as a plain
+    // comma-joined string with no embedded quote or bracket
+    // characters -- never as a JSON-encoded array value like
+    // '["us.anthropic...","..."]'.
+    expect(clusterConfigManifest).toContain(`"BEDROCK_INVOKE_MODEL_IDS":"${expectedCommaJoined}"`);
+    expect(clusterConfigManifest).not.toContain('BEDROCK_INVOKE_MODEL_IDS\\":\\"[');
+  });
+
   test('ACM cert configured for the hostname', () => {
     const { platform } = makeApp('mvp');
     const t = Template.fromStack(platform);
@@ -392,6 +426,7 @@ describe('PlatformStack', () => {
       hostname: 'safespaces.example.com',
       externalSecretsRoleArn: cluster.externalSecretsRole.roleArn,
       bedrockInvokeRoleArn: cluster.bedrockInvokeRole.roleArn,
+      bedrockInvokeModelIds: cluster.bedrockInvokeModelIds,
       kubernetesApiHost: 'ABC123.gr7.us-west-2.eks.amazonaws.com',
       certificateArn: 'arn:aws:acm:us-west-2:111111111111:certificate/deadbeef',
       imageRefs: {
