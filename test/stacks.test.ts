@@ -313,6 +313,65 @@ describe('ClusterStack', () => {
     } as object);
   });
 
+  // Per explicit user instruction 2026-12-23: enable the "global."
+  // cross-region inference profiles too, not just "us.". Real-queried
+  // destination shape (see BEDROCK_INVOKE_GLOBAL_FOUNDATION_MODEL_ARNS's
+  // comment in lib/cluster-stack.ts): each global.* profile fans out
+  // to exactly a region-less foundation-model ARN and the local
+  // us-west-2 one -- genuinely different from the "us." profile's
+  // 3-enumerated-region fan-out, so this is its own assertion, not a
+  // copy of the test above with "global" substituted for "us".
+  test('BedrockInvokeRole policy also grants InvokeModel on global.* inference-profile ARNs and their real foundation-model fan-out', () => {
+    const { cluster } = makeApp('mvp');
+    const t = Template.fromStack(cluster);
+    t.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Sid: 'InvokeAllowlistedClaudeModelsViaInferenceProfile',
+            Effect: 'Allow',
+            Resource: Match.arrayWith([
+              Match.stringLikeRegexp('inference-profile/global\\.anthropic\\.claude-opus-5-5$'),
+            ]),
+          }),
+        ]),
+      },
+    } as object);
+    // Checked as two independent single-element arrayWith assertions
+    // rather than one two-element arrayWith: Match.arrayWith consumes
+    // its patterns against the array in order, and the region-less
+    // "::" ARN and the "us-west-2::" ARN do not appear adjacent (the
+    // latter already exists from the "us." profile's own 3-region
+    // grant; the "global." fan-out only adds the region-less form
+    // here), so a single two-pattern arrayWith can fail on ordering
+    // alone even when both strings are genuinely present.
+    t.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Sid: 'InvokeAllowlistedClaudeModelsViaUnderlyingFoundationModel',
+            Effect: 'Allow',
+            Resource: Match.arrayWith(['arn:aws:bedrock:::foundation-model/anthropic.claude-opus-5-5']),
+          }),
+        ]),
+      },
+    } as object);
+    t.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Sid: 'InvokeAllowlistedClaudeModelsViaUnderlyingFoundationModel',
+            Effect: 'Allow',
+            Resource: Match.arrayWith(['arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-opus-5-5']),
+          }),
+        ]),
+      },
+    } as object);
+    expect(cluster.bedrockInvokeModelIds).toEqual(
+      expect.arrayContaining(['global.anthropic.claude-opus-5-5', 'us.anthropic.claude-opus-5-5']),
+    );
+  });
+
   test('BedrockInvokeRole is exposed and emits a CfnOutput for its ARN', () => {
     const { cluster } = makeApp('mvp');
     expect(cluster.bedrockInvokeRole.roleArn).toBeDefined();

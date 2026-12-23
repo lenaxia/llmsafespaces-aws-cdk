@@ -61,6 +61,35 @@ function BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS(): string[] {
   return ['us-east-1', 'us-east-2', 'us-west-2'];
 }
 
+/** Foundation-model ARN forms the "global." cross-region inference
+ * profiles fan out to -- queried directly via `aws bedrock
+ * get-inference-profile --inference-profile-identifier
+ * global.anthropic.<model> --region us-west-2` for every model in
+ * BEDROCK_INVOKE_MODEL_IDS (2026-12-23), NOT assumed from the "us."
+ * profile's 3-region list -- the two profile types have genuinely
+ * different destination shapes.
+ *
+ * Every model's `global.*` profile real-queried to exactly two
+ * `models[].modelArn` entries: a REGION-LESS foundation-model ARN
+ * (`arn:aws:bedrock:::foundation-model/<id>`, matching Bedrock's own
+ * "global" routing -- a region-less ARN segment here matches an
+ * invocation from any AWS region, which is the mechanism, confirmed
+ * directly against AWS's own API response, that makes a "global."
+ * profile route "globally across all supported AWS Regions" per its
+ * own GetInferenceProfile description) and the local
+ * `us-west-2`-scoped one. Re-verify before trusting this if adding a
+ * new model -- this is the documented caveat on the "us." list above,
+ * equally true here.
+ */
+function BEDROCK_INVOKE_GLOBAL_FOUNDATION_MODEL_ARNS(): string[] {
+  const arns: string[] = [];
+  for (const modelId of BEDROCK_INVOKE_MODEL_IDS()) {
+    arns.push(`arn:aws:bedrock:::foundation-model/${modelId}`);
+    arns.push(`arn:aws:bedrock:us-west-2::foundation-model/${modelId}`);
+  }
+  return arns;
+}
+
 function BEDROCK_INVOKE_MODEL_IDS(): string[] {
   return [
     'anthropic.claude-sonnet-5-5',
@@ -77,7 +106,12 @@ function BEDROCK_INVOKE_MODEL_IDS(): string[] {
  * (they are AWS-owned, not account-owned resources) -- `account` is
  * unused here but kept as a parameter for signature symmetry with
  * BEDROCK_INVOKE_MODEL_ARNS and in case a future model requires an
- * account-scoped custom-model ARN instead. */
+ * account-scoped custom-model ARN instead.
+ *
+ * Covers BOTH the "us." profile's 3-region fan-out and the "global."
+ * profile's real 2-ARN fan-out (BEDROCK_INVOKE_GLOBAL_FOUNDATION_MODEL_ARNS)
+ * -- these are genuinely different destination shapes per profile
+ * type, not the same list reused. */
 function BEDROCK_INVOKE_FOUNDATION_MODEL_ARNS(_account: string): string[] {
   const arns: string[] = [];
   for (const region of BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS()) {
@@ -85,11 +119,12 @@ function BEDROCK_INVOKE_FOUNDATION_MODEL_ARNS(_account: string): string[] {
       arns.push(`arn:aws:bedrock:${region}::foundation-model/${modelId}`);
     }
   }
+  arns.push(...BEDROCK_INVOKE_GLOBAL_FOUNDATION_MODEL_ARNS());
   return arns;
 }
 
 function BEDROCK_INVOKE_MODEL_ARNS(account: string, region: string): string[] {
-  return [
+  const arns: string[] = [
     // Per explicit user instruction 2026-12-22: no 4.6/4.8-generation
     // models anymore, only 5.5 or later. Removed
     // us.anthropic.claude-sonnet-4-6 and us.anthropic.claude-opus-4-8;
@@ -105,6 +140,14 @@ function BEDROCK_INVOKE_MODEL_ARNS(account: string, region: string): string[] {
     `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-opus-5-6`,
     `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-haiku-5-5`,
   ];
+  // Per explicit user instruction 2026-12-23: "global." cross-region
+  // profiles too, not just "us." -- a wider inference-profile
+  // capacity pool for the same models, granted alongside (not instead
+  // of) the "us." profile ARNs above.
+  for (const modelId of BEDROCK_INVOKE_MODEL_IDS()) {
+    arns.push(`arn:aws:bedrock:${region}:${account}:inference-profile/global.${modelId}`);
+  }
+  return arns;
 }
 
 export interface ClusterStackProps extends cdk.StackProps {
@@ -187,7 +230,23 @@ export class ClusterStack extends cdk.Stack {
     const albController = this.installAlbController(nodeGroup);
     this.externalSecretsRole = this.buildExternalSecretsRole();
     this.bedrockInvokeRole = this.buildBedrockInvokeRole();
-    this.bedrockInvokeModelIds = BEDROCK_INVOKE_MODEL_IDS().map((id) => `us.${id}`);
+    // Per explicit user instruction 2026-12-23: enable the "global."
+    // cross-region inference profiles too, not just "us." -- the real
+    // live Bedrock chat path was hitting an empty-turn failure
+    // (platform-side evidence: generation produced no content, a
+    // documented pre-existing silence class this platform cannot
+    // surface the real cause of -- almost certainly a us.*-pool
+    // capacity/429 that Bedrock swallows at the harness translation
+    // layer) and widening to the global pool gives the request a
+    // second, larger inference-profile capacity pool to route
+    // through. Both prefixes are offered side by side (not a
+    // replacement of us.*): a user/org can still pick the
+    // region-pinned us.* profile where that matters, or global.* for
+    // the wider pool.
+    this.bedrockInvokeModelIds = [
+      ...BEDROCK_INVOKE_MODEL_IDS().map((id) => `us.${id}`),
+      ...BEDROCK_INVOKE_MODEL_IDS().map((id) => `global.${id}`),
+    ];
     this.tunnelsSidecarRole = this.buildTunnelsSidecarRole();
     this.installFlux(nodeGroup, albController, props);
 
