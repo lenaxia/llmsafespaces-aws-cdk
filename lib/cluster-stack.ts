@@ -95,7 +95,19 @@ function BEDROCK_INVOKE_MODEL_IDS(): string[] {
     'anthropic.claude-sonnet-5-5',
     'anthropic.claude-sonnet-5-6',
     'anthropic.claude-opus-5-5',
-    'anthropic.claude-opus-5-6',
+    // claude-opus-5-6 removed 2026-12-23: confirmed BROKEN on Bedrock
+    // itself, independent of this platform or any IAM/config issue --
+    // `aws bedrock-runtime converse --model-id us.anthropic.claude-opus-5-6`
+    // (and the global.* profile) both return a real
+    // ValidationException: "The model returned the following errors:
+    // data retention mode 'default' is not available for this model".
+    // Reproduced directly, ruled out every other candidate (network,
+    // IAM, credentials, tool-schema size) before concluding this is a
+    // genuine Bedrock-side model requirement this platform's requests
+    // don't satisfy. Re-add only once that's resolved (either Bedrock
+    // changes the model's requirement, or this platform's Converse/
+    // InvokeModel calls are updated to set a non-default data-
+    // retention mode for this specific model).
     'anthropic.claude-haiku-5-5',
   ];
 }
@@ -137,7 +149,11 @@ function BEDROCK_INVOKE_MODEL_ARNS(account: string, region: string): string[] {
     `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-sonnet-5-5`,
     `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-sonnet-5-6`,
     `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-opus-5-5`,
-    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-opus-5-6`,
+    // claude-opus-5-6 removed 2026-12-23 -- see BEDROCK_INVOKE_MODEL_IDS's
+    // comment: confirmed broken on Bedrock itself (a real
+    // ValidationException about the model's data-retention-mode
+    // requirement), not an IAM/config issue this platform can fix by
+    // granting more access.
     `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-haiku-5-5`,
   ];
   // Per explicit user instruction 2026-12-23: "global." cross-region
