@@ -145,13 +145,22 @@ export function resolveConfig(scope: Construct): ResolvedConfig {
       frontend: 'ghcr.io/lenaxia/llmsafespaces/frontend:0.44.51',
       base: 'ghcr.io/lenaxia/llmsafespaces/base:ts-1783140093',
     }),
-    // 2 vCPU / 8 GiB AMD64 spot pool diversity. Used as launchTemplate
+    // 4 vCPU / 16 GiB AMD64 spot pool diversity. Used as launchTemplate
     // instance type list for spot capacity diversity (avoids
     // UnfulfillableCapacity on a single instance type).
+    //
+    // Sized up from .large (2 vCPU/8 GiB) on 2026-12-24: the .large
+    // pool was hitting real scheduling failures (0/3 nodes available:
+    // Insufficient cpu) under ordinary workspace-pod demand — each
+    // workspace pod requests 500m CPU, and three .large nodes'
+    // combined ~5.8 vCPU allocatable was already ~85-93% committed
+    // with under 10 pods. .xlarge doubles per-node capacity, so the
+    // same nodeMaxSize ceiling now holds roughly twice the workspace
+    // fleet before hitting the same wall.
     nodeInstanceTypes: optional<readonly string[]>(scope, 'nodeInstanceTypes', [
-      'm6a.large',
-      'm5a.large',
-      't3a.large',
+      'm6a.xlarge',
+      'm5a.xlarge',
+      't3a.xlarge',
     ]),
     nodeSpot: optional<boolean>(scope, 'nodeSpot', tier === 'mvp'),
     valkeyTls: optional<boolean>(scope, 'valkeyTls', false),
