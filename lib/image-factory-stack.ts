@@ -50,6 +50,61 @@ export const DENIED_OVERRIDE_KEYS = [
   'codebuild:buildBatchConfig',
 ] as const;
 
+/**
+ * The CDK → Flux hand-off for the codebuild-ecr provider (design §5.10,
+ * story S8): what PlatformStack writes into the `cluster-config` ConfigMap
+ * when the factory is enabled, and what this stack emits as CfnOutputs.
+ */
+export interface ImageFactoryHandoff {
+  /** IRSA role the API ServiceAccount is annotated with. */
+  readonly apiRoleArn: string;
+  /** CodeBuild batch project name (`llmsafespaces-imagefactory`). */
+  readonly projectName: string;
+  /** `<acct>.dkr.ecr.<region>.amazonaws.com/llmsafespaces/ws`. */
+  readonly ecrRepoUri: string;
+  /** Context bucket NAME (not ARN). */
+  readonly contextBucket: string;
+  /** CloudWatch Logs group name (`/llmsafespaces/imagefactory`). */
+  readonly logGroup: string;
+}
+
+/**
+ * cluster-config key for each hand-off field. A public API: ops-prod's
+ * HelmRelease consumes these as `${IMAGE_FACTORY_*}` postBuild
+ * substitutions (story S9) — renaming one is a breaking change there.
+ */
+export const IMAGE_FACTORY_CLUSTER_CONFIG_KEYS: Readonly<Record<keyof ImageFactoryHandoff, string>> = {
+  apiRoleArn: 'IMAGE_FACTORY_API_ROLE_ARN',
+  projectName: 'IMAGE_FACTORY_PROJECT_NAME',
+  ecrRepoUri: 'IMAGE_FACTORY_ECR_REPO_URI',
+  contextBucket: 'IMAGE_FACTORY_CONTEXT_BUCKET',
+  logGroup: 'IMAGE_FACTORY_LOG_GROUP',
+};
+
+/**
+ * The five `IMAGE_FACTORY_*` cluster-config entries. Every value is a plain
+ * scalar string (an ARN, a name, a URI) — never a list or a JSON blob, so
+ * Flux's substitution into a quoted HelmRelease scalar cannot be re-parsed
+ * by YAML as a sequence/mapping (the BEDROCK_INVOKE_MODEL_IDS incident,
+ * platform-stack.ts).
+ */
+export function imageFactoryClusterConfigData(h: ImageFactoryHandoff): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const field of Object.keys(IMAGE_FACTORY_CLUSTER_CONFIG_KEYS) as Array<keyof ImageFactoryHandoff>) {
+    const value = h[field];
+    if (typeof value !== 'string' || value === '') {
+      throw new Error(`image factory hand-off: ${field} must be a non-empty string`);
+    }
+    out[IMAGE_FACTORY_CLUSTER_CONFIG_KEYS[field]] = value;
+  }
+  return out;
+}
+
+/** 'IMAGE_FACTORY_API_ROLE_ARN' -> 'ImageFactoryApiRoleArn' (CfnOutput logical IDs are alphanumeric). */
+export function clusterConfigKeyToOutputId(key: string): string {
+  return key.toLowerCase().split('_').map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join('');
+}
+
 export interface ImageFactoryStackProps extends cdk.StackProps {
   /** The EKS cluster whose OIDC provider the API's IRSA role trusts. */
   readonly cluster: eks.Cluster;
@@ -75,6 +130,8 @@ export class ImageFactoryStack extends cdk.Stack {
   public readonly project: codebuild.Project;
   public readonly buildRole: iam.Role;
   public readonly apiRole: iam.Role;
+  /** Values PlatformStack writes into cluster-config (cross-stack references). */
+  public readonly handoff: ImageFactoryHandoff;
 
   constructor(scope: Construct, id: string, props: ImageFactoryStackProps) {
     super(scope, id, props);
@@ -308,6 +365,21 @@ export class ImageFactoryStack extends cdk.Stack {
       actions: ['sts:GetCallerIdentity'],
       resources: ['*'],
     }));
+
+    // --- Hand-off to Flux (§5.10, S8) --------------------------------------
+    this.handoff = {
+      apiRoleArn: this.apiRole.roleArn,
+      projectName: this.project.projectName,
+      ecrRepoUri: this.repository.repositoryUri,
+      contextBucket: this.contextBucket.bucketName,
+      logGroup: this.logGroup.logGroupName,
+    };
+    for (const [key, value] of Object.entries(imageFactoryClusterConfigData(this.handoff))) {
+      new cdk.CfnOutput(this, clusterConfigKeyToOutputId(key), {
+        value,
+        description: `cluster-config ${key} (flux-system/cluster-config, consumed by ops-prod as \${${key}})`,
+      });
+    }
   }
 }
 

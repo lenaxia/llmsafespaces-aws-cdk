@@ -4,6 +4,8 @@ import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 
+import { ImageFactoryHandoff, imageFactoryClusterConfigData } from './image-factory-stack';
+
 export interface PlatformStackProps extends cdk.StackProps {
   readonly cluster: eks.ICluster;
   /** RDS master Secret. */
@@ -46,6 +48,12 @@ export interface PlatformStackProps extends cdk.StackProps {
    * (Terraform / console) makes SAN additions a no-CDK-deploy operation.
    */
   readonly certificateArn?: string;
+  /**
+   * Image factory hand-off (ImageFactoryStack.handoff). Set only when
+   * `imageFactoryEnabled`; when absent, cluster-config carries no
+   * IMAGE_FACTORY_* key and the template is byte-identical to before.
+   */
+  readonly imageFactory?: ImageFactoryHandoff;
 }
 
 const NAMESPACE = 'llmsafespaces';
@@ -259,6 +267,12 @@ export class PlatformStack extends cdk.Stack {
           // Kubernetes API endpoint (host only) — Cilium's
           // kubeProxyReplacement=true mode needs it directly.
           KUBERNETES_API_HOST: props.kubernetesApiHost,
+
+          // Image factory (codebuild-ecr provider, design 01 §5.10):
+          // IMAGE_FACTORY_API_ROLE_ARN, _PROJECT_NAME, _ECR_REPO_URI,
+          // _CONTEXT_BUCKET, _LOG_GROUP — present ONLY when the factory is
+          // enabled; all plain scalar strings.
+          ...(props.imageFactory ? imageFactoryClusterConfigData(props.imageFactory) : {}),
         },
       }],
       overwrite: true,
