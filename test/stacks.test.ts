@@ -61,12 +61,6 @@ function makeApp(tier: 'mvp' | 'prod') {
     bedrockInvokeRoleArn: cluster.bedrockInvokeRole.roleArn,
     bedrockInvokeModelIds: cluster.bedrockInvokeModelIds,
     kubernetesApiHost: 'ABC123.gr7.us-west-2.eks.amazonaws.com',
-    imageRefs: {
-      api: 'ghcr.io/example/api:1.0.0',
-      controller: 'ghcr.io/example/controller:1.0.0',
-      frontend: 'ghcr.io/example/frontend:1.0.0',
-      base: 'ghcr.io/example/base:1.0.0',
-    },
   });
 
   const monitoring = new MonitoringStack(app, `${tier}-Monitoring`, {
@@ -494,12 +488,6 @@ describe('PlatformStack', () => {
       bedrockInvokeModelIds: cluster.bedrockInvokeModelIds,
       kubernetesApiHost: 'ABC123.gr7.us-west-2.eks.amazonaws.com',
       certificateArn: 'arn:aws:acm:us-west-2:111111111111:certificate/deadbeef',
-      imageRefs: {
-        api: 'ghcr.io/example/api:1.0.0',
-        controller: 'ghcr.io/example/controller:1.0.0',
-        frontend: 'ghcr.io/example/frontend:1.0.0',
-        base: 'ghcr.io/example/base:1.0.0',
-      },
     });
     const t = Template.fromStack(platform);
     // No AWS::CertificateManager::Certificate resource — the cert is

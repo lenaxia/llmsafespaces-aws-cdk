@@ -109,7 +109,6 @@ All configuration lives in `cdk.context.json` (gitignored).
 | `llmsafespaces:adminRoleArn` | yes | — | IAM role granted cluster-admin |
 | `llmsafespaces:awsProfile` | no | `default` | Cosmetic, for output strings |
 | `llmsafespaces:tier` | no | `mvp` | `mvp` or `prod` |
-| `llmsafespaces:imageRefs` | no | tagged | Per-image refs; refreshed by `scripts/refresh-image-refs.sh` |
 | `llmsafespaces:nodeInstanceTypes` | no | `[m6a, m5a, t3a].large` | Spot pool diversity |
 | `llmsafespaces:nodeSpot` | no | tier-derived | Spot vs on-demand |
 | `llmsafespaces:valkeyTls` | no | `false` | Off until lenaxia/LLMSafeSpaces#465 |
@@ -132,17 +131,13 @@ Stack names are namespaced by stage: `Dev-Network`, `Dev-Cluster`, etc.
 
 ## Operations
 
-### Refresh image refs
-```bash
-./scripts/refresh-image-refs.sh             # show drift
-./scripts/refresh-image-refs.sh --apply     # update cdk.context.json
-./scripts/refresh-image-refs.sh --check     # exit 1 if drift (for CI)
-```
+### Platform versions
 
-After updating, `git commit && git push` to cdk.context.json. Then
-`cdk deploy 'LlmSafeSpaces/Platform'` to push the new ARNs/refs into
-the cluster-config ConfigMap. Flux picks up the new image refs at the
-next reconcile (~2 min).
+Platform image versions are NOT set here. The Flux GitRepository ref in
+`lenaxia/llmsafespaces-ops-prod` (`kubernetes/flux/repositories/git/llmsafespaces.yaml`)
+pins the chart release, and the chart pins every image to its own
+`appVersion` (the base image to the catalog-seed CalVer). Bumping a
+release is one ops-repo PR; no `cdk deploy`.
 
 ### Tests
 ```bash

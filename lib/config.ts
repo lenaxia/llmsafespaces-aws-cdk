@@ -12,20 +12,6 @@ import { Construct } from 'constructs';
 export type Tier = 'mvp' | 'prod';
 
 /**
- * Per-image OCI reference for the chart's four images. Each can be
- * either an immutable digest (`@sha256:...`) or a mutable tag.
- *
- * Digests are strongly recommended because lenaxia/LLMSafeSpaces#454
- * garbage-collects timestamp tags after some retention window.
- */
-export interface ImageRefs {
-  readonly api: string;
-  readonly controller: string;
-  readonly frontend: string;
-  readonly base: string;
-}
-
-/**
  * Resolved, validated configuration for an environment.
  *
  * Construction reads CDK context (cdk.context.json or `cdk deploy -c key=val`)
@@ -45,8 +31,6 @@ export interface ResolvedConfig {
   readonly awsProfile: string;
   /** Deployment tier — drives HA posture. */
   readonly tier: Tier;
-  /** Image references. */
-  readonly imageRefs: ImageRefs;
   /** EC2 instance type strings for the EKS node group. */
   readonly nodeInstanceTypes: readonly string[];
   /** Whether to use spot capacity for node group. */
@@ -143,24 +127,6 @@ export function resolveConfig(scope: Construct): ResolvedConfig {
     adminRoleArn,
     awsProfile: optional<string>(scope, 'awsProfile', 'default'),
     tier,
-    imageRefs: optional<ImageRefs>(scope, 'imageRefs', {
-      // Fallback used only when `llmsafespaces:imageRefs` is absent from
-      // context. Updated 2026-12-19 to match the live, verified
-      // cluster-config ConfigMap and the registry. api/controller/frontend
-      // track the platform semver release train (`release.yml`); `base`
-      // does not — `release.yml` documents tagging `base:${VERSION}` (see
-      // design/0053, which proposes retiring that coupling and has not
-      // landed yet) but no semver tag for `base` actually exists in
-      // ghcr.io/lenaxia/llmsafespaces/base today, only `ts-<timestamp>`,
-      // `sha-<commit>`, and `dev`. `ts-1783140093` is the tag the live
-      // cluster is actually running (verified via the ConfigMap and
-      // confirmed present in the registry); re-verify before reusing this
-      // as a long-lived default.
-      api: 'ghcr.io/lenaxia/llmsafespaces/api:0.44.51',
-      controller: 'ghcr.io/lenaxia/llmsafespaces/controller:0.44.51',
-      frontend: 'ghcr.io/lenaxia/llmsafespaces/frontend:0.44.51',
-      base: 'ghcr.io/lenaxia/llmsafespaces/base:ts-1783140093',
-    }),
     // 4 vCPU / 16 GiB AMD64 spot pool diversity. Used as launchTemplate
     // instance type list for spot capacity diversity (avoids
     // UnfulfillableCapacity on a single instance type).
