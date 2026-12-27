@@ -61,109 +61,174 @@ function BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS(): string[] {
   return ['us-east-1', 'us-east-2', 'us-west-2'];
 }
 
-/** Foundation-model ARN forms the "global." cross-region inference
- * profiles fan out to -- queried directly via `aws bedrock
- * get-inference-profile --inference-profile-identifier
- * global.anthropic.<model> --region us-west-2` for every model in
- * BEDROCK_INVOKE_MODEL_IDS (2026-12-23), NOT assumed from the "us."
- * profile's 3-region list -- the two profile types have genuinely
- * different destination shapes.
+/** Cross-region inference-profile prefixes this stack knows how to
+ * grant IAM for. Each one has its own, genuinely different fan-out
+ * shape (see bedrockFoundationModelArnsFor) -- adding a new prefix
+ * (e.g. "eu.") means adding its real, get-inference-profile-queried
+ * fan-out there too, not just a new string here. */
+type BedrockProfilePrefix = 'us' | 'global';
+
+/** One allowlisted Bedrock model, vendor-agnostic: the foundation-model
+ * ID exactly as it appears in the AWS model card's "Programmatic
+ * Access" table (e.g. `anthropic.claude-opus-5-5`,
+ * `openai.gpt-6.2-sol` -- no vendor prefix is assumed or added by this
+ * file), plus which cross-region inference-profile prefixes are
+ * granted for it. Only the listed prefixes produce an IAM grant and a
+ * BEDROCK_INVOKE_MODEL_IDS entry -- a model whose card lists "Not
+ * supported" for a geo/global ID must simply omit that prefix.
  *
- * Every model's `global.*` profile real-queried to exactly two
- * `models[].modelArn` entries: a REGION-LESS foundation-model ARN
- * (`arn:aws:bedrock:::foundation-model/<id>`, matching Bedrock's own
- * "global" routing -- a region-less ARN segment here matches an
- * invocation from any AWS region, which is the mechanism, confirmed
- * directly against AWS's own API response, that makes a "global."
- * profile route "globally across all supported AWS Regions" per its
- * own GetInferenceProfile description) and the local
- * `us-west-2`-scoped one. Re-verify before trusting this if adding a
- * new model -- this is the documented caveat on the "us." list above,
- * equally true here.
- */
-function BEDROCK_INVOKE_GLOBAL_FOUNDATION_MODEL_ARNS(): string[] {
-  const arns: string[] = [];
-  for (const modelId of BEDROCK_INVOKE_MODEL_IDS()) {
-    arns.push(`arn:aws:bedrock:::foundation-model/${modelId}`);
-    arns.push(`arn:aws:bedrock:us-west-2::foundation-model/${modelId}`);
-  }
-  return arns;
+ * Note there is deliberately no "in-Region" (bare foundation ID)
+ * option: every model here is invoked through an inference profile,
+ * and the bare foundation ID is never emitted into
+ * BEDROCK_INVOKE_MODEL_IDS. The foundation-model ARNs still appear in
+ * the IAM policy, but only as the fan-out destinations of the
+ * profiles (which Bedrock checks too -- see the comment above
+ * BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS), not as directly-invocable
+ * IDs. Several models (all current Anthropic ones in this account,
+ * and both OpenAI GPT-6.x models below per their model cards) do not
+ * support in-Region invocation on bedrock-runtime at all. */
+interface BedrockModel {
+  readonly foundationModelId: string;
+  readonly profilePrefixes: readonly BedrockProfilePrefix[];
 }
 
-function BEDROCK_INVOKE_MODEL_IDS(): string[] {
+function BEDROCK_INVOKE_MODELS(): BedrockModel[] {
   return [
-    'anthropic.claude-sonnet-5-5',
-    'anthropic.claude-sonnet-5-6',
-    'anthropic.claude-opus-5-5',
+    // Per explicit user instruction 2026-12-22: no 4.6/4.8-generation
+    // models anymore, only 5.5 or later -- every currently-ACTIVE 5.5+
+    // Sonnet/Opus/Haiku profile (confirmed via `aws bedrock
+    // list-inference-profiles --region us-west-2 --type-equals
+    // SYSTEM_DEFINED`). Per explicit user instruction 2026-12-23:
+    // "global." profiles too, alongside (not instead of) "us.".
+    { foundationModelId: 'anthropic.claude-sonnet-5-5', profilePrefixes: ['us', 'global'] },
+    { foundationModelId: 'anthropic.claude-sonnet-5-6', profilePrefixes: ['us', 'global'] },
+    { foundationModelId: 'anthropic.claude-opus-5-5', profilePrefixes: ['us', 'global'] },
     // claude-opus-5-6 removed 2026-12-23: confirmed BROKEN on Bedrock
     // itself, independent of this platform or any IAM/config issue --
     // `aws bedrock-runtime converse --model-id us.anthropic.claude-opus-5-6`
     // (and the global.* profile) both return a real
     // ValidationException: "The model returned the following errors:
     // data retention mode 'default' is not available for this model".
-    // Reproduced directly, ruled out every other candidate (network,
-    // IAM, credentials, tool-schema size) before concluding this is a
-    // genuine Bedrock-side model requirement this platform's requests
-    // don't satisfy. Re-add only once that's resolved (either Bedrock
-    // changes the model's requirement, or this platform's Converse/
-    // InvokeModel calls are updated to set a non-default data-
-    // retention mode for this specific model).
-    'anthropic.claude-haiku-5-5',
+    // Its model card (model-card-anthropic-claude-opus-5-6.html, "Data
+    // Retention") says: "To use this model, set your data retention
+    // mode to aws_review using the Data Retention API" -- an ACCOUNT
+    // setting (Enterprise Frontier Safeguards / Enterprise Data
+    // Controls), not something IAM or this stack can grant. Re-add
+    // only once the account's data retention mode is changed (an
+    // owner decision: aws_review means Bedrock retains inputs/outputs
+    // for up to 30 days with possible human review).
+    { foundationModelId: 'anthropic.claude-haiku-5-5', profilePrefixes: ['us', 'global'] },
+    // Added 2026-12-27 per explicit owner request for the GLOBAL
+    // profile. Model card (model-card-anthropic-claude-fable-5-2.html,
+    // "Programmatic Access"): model ID anthropic.claude-fable-5-2,
+    // in-Region "N/A", geo us.anthropic.claude-fable-5-2, global
+    // global.anthropic.claude-fable-5-2. Only "global" is granted: the
+    // owner asked for global, and the us. profile is not added
+    // unasked.
+    //
+    // KNOWN RISK -- same class as opus-5-6 above: Fable 5.2's card
+    // carries the identical "set your data retention mode to
+    // aws_review" requirement (and, unlike opus-5-6's, no ZDR
+    // exception). If this account is still on the default retention
+    // mode, IAM below will authorize the call but Bedrock will reject
+    // it with a ValidationException ("data retention mode 'default'
+    // is not available for this model"). Verify post-deploy; remove
+    // this entry (or change the account's retention mode) if it fails.
+    { foundationModelId: 'anthropic.claude-fable-5-2', profilePrefixes: ['global'] },
+    // Added 2026-12-27. Model cards (model-card-openai-gpt-6-2-sol.html,
+    // model-card-openai-gpt-6-3-astra.html, "Programmatic Access"):
+    // on bedrock-runtime, "Direct in-Region invocation is not
+    // supported" -- only the us. (US geo) and global. cross-region
+    // inference IDs work. (The bare openai.* ID is only invocable on
+    // the separate bedrock-mantle endpoint in us-east-1, which this
+    // platform does not use.) Both prefixes granted, matching the
+    // existing models' us.+global. pairing.
+    { foundationModelId: 'openai.gpt-6.2-sol', profilePrefixes: ['us', 'global'] },
+    { foundationModelId: 'openai.gpt-6.3-astra', profilePrefixes: ['us', 'global'] },
   ];
+}
+
+function modelsWithPrefix(prefix: BedrockProfilePrefix): BedrockModel[] {
+  return BEDROCK_INVOKE_MODELS().filter((m) => m.profilePrefixes.includes(prefix));
+}
+
+/** Foundation-model ARNs one inference profile fans out to, by prefix.
+ *
+ * "us.": the 3-region [us-east-1, us-east-2, us-west-2] fan-out (see
+ * BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS). For the 2026-12-27
+ * additions (us.openai.gpt-6.2-sol, us.openai.gpt-6.3-astra) this
+ * comes from each model card's "Geo inference details" table (source
+ * us-west-2 -> us-east-1, us-east-2, us-west-2), NOT from a live
+ * get-inference-profile query.
+ *
+ * "global.": every model's `global.*` profile real-queried
+ * (2026-12-23, via `aws bedrock get-inference-profile
+ * --inference-profile-identifier global.anthropic.<model> --region
+ * us-west-2`) to exactly two `models[].modelArn` entries: a
+ * REGION-LESS foundation-model ARN
+ * (`arn:aws:bedrock:::foundation-model/<id>`, matching Bedrock's own
+ * "global" routing -- a region-less ARN segment matches an invocation
+ * from any AWS region, which is the mechanism that makes a "global."
+ * profile route "globally across all supported AWS Regions" per its
+ * own GetInferenceProfile description) and the local
+ * `us-west-2`-scoped one. The two profile types have genuinely
+ * different destination shapes.
+ *
+ * NOT LIVE-VERIFIED for the 2026-12-27 additions
+ * (global.anthropic.claude-fable-5-2, global.openai.gpt-6.2-sol,
+ * global.openai.gpt-6.3-astra, us.openai.gpt-6.2-sol,
+ * us.openai.gpt-6.3-astra): the pod that wrote this change cannot call
+ * bedrock:GetInferenceProfile, so the shapes above are assumed to
+ * carry over. Whoever deploys must re-run, for each of those IDs,
+ *   aws bedrock get-inference-profile \
+ *     --inference-profile-identifier <id> --region us-west-2 \
+ *     --query 'models[].modelArn'
+ * and fix this function if the result differs. A mismatch shows up
+ * as an AccessDeniedException naming a foundation-model ARN not in
+ * this list (the same signature as the 2026-12-22 incident above).
+ */
+function bedrockFoundationModelArnsFor(prefix: BedrockProfilePrefix, foundationModelId: string): string[] {
+  switch (prefix) {
+    case 'us':
+      return BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS().map(
+        (region) => `arn:aws:bedrock:${region}::foundation-model/${foundationModelId}`,
+      );
+    case 'global':
+      return [
+        `arn:aws:bedrock:::foundation-model/${foundationModelId}`,
+        `arn:aws:bedrock:us-west-2::foundation-model/${foundationModelId}`,
+      ];
+  }
+}
+
+/** The inference-profile IDs this stack allowlists, in the order
+ * emitted into BEDROCK_INVOKE_MODEL_IDS: every "us." profile first,
+ * then every "global." profile (preserving the pre-refactor order). */
+function BEDROCK_INVOKE_PROFILE_IDS(): string[] {
+  const prefixes: BedrockProfilePrefix[] = ['us', 'global'];
+  return prefixes.flatMap((prefix) =>
+    modelsWithPrefix(prefix).map((m) => `${prefix}.${m.foundationModelId}`),
+  );
 }
 
 /** Foundation-model ARNs the inference profiles above can fan out to
- * (see BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS's comment for how this
- * was determined). Foundation-model ARNs carry no account segment
- * (they are AWS-owned, not account-owned resources) -- `account` is
- * unused here but kept as a parameter for signature symmetry with
- * BEDROCK_INVOKE_MODEL_ARNS and in case a future model requires an
- * account-scoped custom-model ARN instead.
- *
- * Covers BOTH the "us." profile's 3-region fan-out and the "global."
- * profile's real 2-ARN fan-out (BEDROCK_INVOKE_GLOBAL_FOUNDATION_MODEL_ARNS)
- * -- these are genuinely different destination shapes per profile
- * type, not the same list reused. */
-function BEDROCK_INVOKE_FOUNDATION_MODEL_ARNS(_account: string): string[] {
-  const arns: string[] = [];
-  for (const region of BEDROCK_INVOKE_FOUNDATION_MODEL_REGIONS()) {
-    for (const modelId of BEDROCK_INVOKE_MODEL_IDS()) {
-      arns.push(`arn:aws:bedrock:${region}::foundation-model/${modelId}`);
-    }
-  }
-  arns.push(...BEDROCK_INVOKE_GLOBAL_FOUNDATION_MODEL_ARNS());
-  return arns;
+ * (see bedrockFoundationModelArnsFor -- the single definition of each
+ * prefix's fan-out shape). Foundation-model ARNs carry no account
+ * segment (they are AWS-owned, not account-owned resources).
+ * Deduplicated: a model granted under both "us." and "global." shares
+ * the us-west-2 foundation-model ARN. */
+function BEDROCK_INVOKE_FOUNDATION_MODEL_ARNS(): string[] {
+  const prefixes: BedrockProfilePrefix[] = ['us', 'global'];
+  const arns = prefixes.flatMap((prefix) =>
+    modelsWithPrefix(prefix).flatMap((m) => bedrockFoundationModelArnsFor(prefix, m.foundationModelId)),
+  );
+  return [...new Set(arns)];
 }
 
 function BEDROCK_INVOKE_MODEL_ARNS(account: string, region: string): string[] {
-  const arns: string[] = [
-    // Per explicit user instruction 2026-12-22: no 4.6/4.8-generation
-    // models anymore, only 5.5 or later. Removed
-    // us.anthropic.claude-sonnet-4-6 and us.anthropic.claude-opus-4-8;
-    // added every currently-ACTIVE 5.5+ Sonnet/Opus/Haiku profile
-    // (confirmed via `aws bedrock list-inference-profiles --region
-    // us-west-2 --type-equals SYSTEM_DEFINED`, re-verify that list
-    // before trusting this comment -- new profiles can appear over
-    // time). Fable is a separate model family, not Sonnet/Opus/Haiku;
-    // left out unless asked for.
-    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-sonnet-5-5`,
-    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-sonnet-5-6`,
-    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-opus-5-5`,
-    // claude-opus-5-6 removed 2026-12-23 -- see BEDROCK_INVOKE_MODEL_IDS's
-    // comment: confirmed broken on Bedrock itself (a real
-    // ValidationException about the model's data-retention-mode
-    // requirement), not an IAM/config issue this platform can fix by
-    // granting more access.
-    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-haiku-5-5`,
-  ];
-  // Per explicit user instruction 2026-12-23: "global." cross-region
-  // profiles too, not just "us." -- a wider inference-profile
-  // capacity pool for the same models, granted alongside (not instead
-  // of) the "us." profile ARNs above.
-  for (const modelId of BEDROCK_INVOKE_MODEL_IDS()) {
-    arns.push(`arn:aws:bedrock:${region}:${account}:inference-profile/global.${modelId}`);
-  }
-  return arns;
+  return BEDROCK_INVOKE_PROFILE_IDS().map(
+    (profileId) => `arn:aws:bedrock:${region}:${account}:inference-profile/${profileId}`,
+  );
 }
 
 export interface ClusterStackProps extends cdk.StackProps {
@@ -286,10 +351,10 @@ export class ClusterStack extends cdk.Stack {
     // replacement of us.*): a user/org can still pick the
     // region-pinned us.* profile where that matters, or global.* for
     // the wider pool.
-    this.bedrockInvokeModelIds = [
-      ...BEDROCK_INVOKE_MODEL_IDS().map((id) => `us.${id}`),
-      ...BEDROCK_INVOKE_MODEL_IDS().map((id) => `global.${id}`),
-    ];
+    // Built per model from BEDROCK_INVOKE_MODELS's profilePrefixes --
+    // a model only gets the prefixes its model card supports (and the
+    // owner asked for), never a bare/in-Region foundation ID.
+    this.bedrockInvokeModelIds = BEDROCK_INVOKE_PROFILE_IDS();
     this.tunnelsSidecarRole = this.buildTunnelsSidecarRole();
     this.installFlux(primaryNodeGroup, albController, props);
 
@@ -543,10 +608,15 @@ export class ClusterStack extends cdk.Stack {
    * Anthropic Claude model in this account reports
    * `inferenceTypesSupported: ["INFERENCE_PROFILE"]` ONLY (live-checked,
    * design §6.2) — a foundation-model-ARN-only policy would authorize
-   * nothing invocable. The allowlist below uses two currently-ACTIVE,
-   * non-legacy models (Sonnet 4.6, Opus 4.8) as the initial set; which
+   * nothing invocable (the OpenAI GPT-6.x models' cards likewise say
+   * in-Region invocation is not supported on bedrock-runtime). Which
    * models to allowlist is a product/cost call for the user, not fixed
-   * by this method — adjust BEDROCK_INVOKE_MODEL_ARNS to change it.
+   * by this method — adjust BEDROCK_INVOKE_MODELS to change it.
+   *
+   * Converse/ConverseStream have no IAM actions of their own: Bedrock
+   * authorizes them as bedrock:InvokeModel /
+   * bedrock:InvokeModelWithResponseStream respectively, so the two
+   * actions below cover all four runtime APIs.
    */
   private buildBedrockInvokeRole(): iam.Role {
     const role = new iam.Role(this, 'BedrockInvokeRole', {
@@ -571,7 +641,7 @@ export class ClusterStack extends cdk.Stack {
     });
 
     role.addToPolicy(new iam.PolicyStatement({
-      sid: 'InvokeAllowlistedClaudeModelsViaInferenceProfile',
+      sid: 'InvokeAllowlistedModelsViaInferenceProfile',
       effect: iam.Effect.ALLOW,
       actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
       resources: BEDROCK_INVOKE_MODEL_ARNS(this.account, this.region),
@@ -582,10 +652,10 @@ export class ClusterStack extends cdk.Stack {
     // real failed-invocation evidence and the authoritative
     // get-inference-profile query this ARN set came from.
     role.addToPolicy(new iam.PolicyStatement({
-      sid: 'InvokeAllowlistedClaudeModelsViaUnderlyingFoundationModel',
+      sid: 'InvokeAllowlistedModelsViaUnderlyingFoundationModel',
       effect: iam.Effect.ALLOW,
       actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
-      resources: BEDROCK_INVOKE_FOUNDATION_MODEL_ARNS(this.account),
+      resources: BEDROCK_INVOKE_FOUNDATION_MODEL_ARNS(),
     }));
 
     return role;
