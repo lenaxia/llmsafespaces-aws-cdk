@@ -12,11 +12,16 @@ import * as eks from 'aws-cdk-lib/aws-eks';
 const GVISOR_RELEASE = '20260622';
 
 /**
- * Architecture string for gVisor's GCS path. Workspaces run on AMD64
- * for now (lenaxia/LLMSafeSpaces#462); switch to 'aarch64' when the
- * upstream arm64 image bug is fixed and we move to Graviton nodes.
+ * gVisor publishes releases per-architecture at GCS paths keyed by
+ * `uname -m` directly: .../release/<release>/x86_64/... and
+ * .../release/<release>/aarch64/..., each with a matching binary and
+ * a GNU-sha512sum-format .sha512 file alongside it. The installer
+ * derives the arch from the node's own `uname -m` at runtime (see
+ * HOST_ARCH in buildInstallScript) rather than hard-coding one; this
+ * list is only the set of architectures we've confirmed exist at
+ * GVISOR_RELEASE and are willing to run.
  */
-const GVISOR_ARCH = 'x86_64';
+const GVISOR_SUPPORTED_ARCHES = ['x86_64', 'aarch64'];
 
 /**
  * Install runsc + containerd-shim-runsc-v1 on every node via a
@@ -167,8 +172,8 @@ set -eu
 
 NODE_NAME="\${NODE_NAME:?NODE_NAME env var required}"
 HOST_ARCH=$(uname -m)
-EXPECTED_ARCH='${GVISOR_ARCH}'
 RELEASE='${GVISOR_RELEASE}'
+SUPPORTED_ARCHES='${GVISOR_SUPPORTED_ARCHES.join(' ')}'
 RUNSC=/host/usr/local/bin/runsc
 SHIM=/host/usr/local/bin/containerd-shim-runsc-v1
 CONFIG=/host/etc/containerd/config.toml
@@ -177,9 +182,17 @@ HANDLER_MARKER='containerd.runtimes.runsc'
 log() { printf '[gvisor-installer] %s\\n' "$*"; }
 fatal() { log "FATAL: $*"; exit 1; }
 
-[ "$HOST_ARCH" = "$EXPECTED_ARCH" ] || fatal "host arch $HOST_ARCH != expected $EXPECTED_ARCH; node group misconfigured?"
+# gVisor's GCS release layout keys each binary's path by \`uname -m\`
+# directly (x86_64, aarch64), so HOST_ARCH is used as-is below — it is
+# not translated through any arch-name table. Only gate on the set of
+# arches we've actually confirmed exist at GVISOR_RELEASE.
+case " $SUPPORTED_ARCHES " in
+  *" $HOST_ARCH "*) ;;
+  *) fatal "host arch $HOST_ARCH not in supported set ($SUPPORTED_ARCHES); node group misconfigured?" ;;
+esac
+EXPECTED_ARCH="$HOST_ARCH"
 
-apk add --no-cache curl util-linux file >/dev/null
+apk add --no-cache curl util-linux file coreutils >/dev/null
 
 # Verify existing install: file exists AND is correct architecture
 # AND reports the expected version. Otherwise, reinstall.
@@ -208,13 +221,23 @@ fi
 
 if [ "$needs_install" = "true" ]; then
   log "downloading runsc release $RELEASE for $EXPECTED_ARCH"
-  curl -fsSL -o /tmp/runsc \\
-    "https://storage.googleapis.com/gvisor/releases/release/$RELEASE/$EXPECTED_ARCH/runsc"
-  curl -fsSL -o /tmp/containerd-shim-runsc-v1 \\
-    "https://storage.googleapis.com/gvisor/releases/release/$RELEASE/$EXPECTED_ARCH/containerd-shim-runsc-v1"
+  BASE_URL="https://storage.googleapis.com/gvisor/releases/release/$RELEASE/$EXPECTED_ARCH"
+  curl -fsSL -o /tmp/runsc "$BASE_URL/runsc"
+  curl -fsSL -o /tmp/containerd-shim-runsc-v1 "$BASE_URL/containerd-shim-runsc-v1"
+  curl -fsSL -o /tmp/runsc.sha512 "$BASE_URL/runsc.sha512"
+  curl -fsSL -o /tmp/containerd-shim-runsc-v1.sha512 "$BASE_URL/containerd-shim-runsc-v1.sha512"
+
+  # Each .sha512 file is GNU sha512sum format ("<hash>  <basename>"),
+  # keyed to the basename as published (runsc /
+  # containerd-shim-runsc-v1), so check it against the download
+  # directly rather than renaming anything.
+  ( cd /tmp && sha512sum -c runsc.sha512 ) || fatal "runsc checksum mismatch for $EXPECTED_ARCH release $RELEASE"
+  ( cd /tmp && sha512sum -c containerd-shim-runsc-v1.sha512 ) || fatal "containerd-shim-runsc-v1 checksum mismatch for $EXPECTED_ARCH release $RELEASE"
+
   install -m 755 /tmp/runsc "$RUNSC"
   install -m 755 /tmp/containerd-shim-runsc-v1 "$SHIM"
-  log "installed runsc + shim"
+  rm -f /tmp/runsc.sha512 /tmp/containerd-shim-runsc-v1.sha512
+  log "installed runsc + shim (checksums verified)"
 fi
 
 # Splice handler into containerd config (idempotent).
