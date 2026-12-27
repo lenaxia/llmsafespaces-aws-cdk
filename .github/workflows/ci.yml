@@ -43,3 +43,13 @@ jobs:
             -c llmsafespaces:adminRoleArn=arn:aws:iam::123456789012:role/Admin \
             -c llmsafespaces:alertEmail=ci@example.com \
             -c llmsafespaces:tier=prod
+
+      - name: cdk synth (image factory enabled)
+        run: |
+          npx cdk synth --quiet \
+            -c llmsafespaces:account=123456789012 \
+            -c llmsafespaces:hostname=test.example.com \
+            -c llmsafespaces:adminRoleArn=arn:aws:iam::123456789012:role/Admin \
+            -c llmsafespaces:alertEmail=ci@example.com \
+            -c llmsafespaces:tier=mvp \
+            -c llmsafespaces:imageFactoryEnabled=true
