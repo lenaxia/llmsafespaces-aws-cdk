@@ -25,6 +25,24 @@ import { haPostureFor } from '../lib/config';
 // gitignored, see .gitignore) and remove it once after the whole suite.
 const TEST_OUTDIR = path.join(__dirname, '..', 'cdk.out.test');
 
+// The exact BEDROCK_INVOKE_MODEL_IDS ConfigMap value (comma-separated):
+// every us.* profile, then every global.* profile.
+const EXPECTED_BEDROCK_INVOKE_MODEL_IDS = [
+  'us.anthropic.claude-sonnet-5-5',
+  'us.anthropic.claude-sonnet-5-6',
+  'us.anthropic.claude-opus-5-5',
+  'us.anthropic.claude-haiku-5-5',
+  'us.openai.gpt-6.2-sol',
+  'us.openai.gpt-6.3-astra',
+  'global.anthropic.claude-sonnet-5-5',
+  'global.anthropic.claude-sonnet-5-6',
+  'global.anthropic.claude-opus-5-5',
+  'global.anthropic.claude-haiku-5-5',
+  'global.anthropic.claude-fable-5-2',
+  'global.openai.gpt-6.2-sol',
+  'global.openai.gpt-6.3-astra',
+].join(',');
+
 function makeApp(tier: 'mvp' | 'prod') {
   const app = new cdk.App({ outdir: TEST_OUTDIR });
   const env = { account: '123456789012', region: 'us-west-2' };
@@ -301,7 +319,7 @@ describe('ClusterStack', () => {
       PolicyDocument: {
         Statement: Match.arrayWith([
           Match.objectLike({
-            Sid: 'InvokeAllowlistedClaudeModelsViaInferenceProfile',
+            Sid: 'InvokeAllowlistedModelsViaInferenceProfile',
             Effect: 'Allow',
             Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
             Resource: Match.arrayWith([
@@ -328,7 +346,7 @@ describe('ClusterStack', () => {
       PolicyDocument: {
         Statement: Match.arrayWith([
           Match.objectLike({
-            Sid: 'InvokeAllowlistedClaudeModelsViaInferenceProfile',
+            Sid: 'InvokeAllowlistedModelsViaInferenceProfile',
             Effect: 'Allow',
             Resource: Match.arrayWith([
               Match.stringLikeRegexp('inference-profile/global\\.anthropic\\.claude-opus-5-5$'),
@@ -349,7 +367,7 @@ describe('ClusterStack', () => {
       PolicyDocument: {
         Statement: Match.arrayWith([
           Match.objectLike({
-            Sid: 'InvokeAllowlistedClaudeModelsViaUnderlyingFoundationModel',
+            Sid: 'InvokeAllowlistedModelsViaUnderlyingFoundationModel',
             Effect: 'Allow',
             Resource: Match.arrayWith(['arn:aws:bedrock:::foundation-model/anthropic.claude-opus-5-5']),
           }),
@@ -360,7 +378,7 @@ describe('ClusterStack', () => {
       PolicyDocument: {
         Statement: Match.arrayWith([
           Match.objectLike({
-            Sid: 'InvokeAllowlistedClaudeModelsViaUnderlyingFoundationModel',
+            Sid: 'InvokeAllowlistedModelsViaUnderlyingFoundationModel',
             Effect: 'Allow',
             Resource: Match.arrayWith(['arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-opus-5-5']),
           }),
@@ -370,6 +388,79 @@ describe('ClusterStack', () => {
     expect(cluster.bedrockInvokeModelIds).toEqual(
       expect.arrayContaining(['global.anthropic.claude-opus-5-5', 'us.anthropic.claude-opus-5-5']),
     );
+  });
+
+  // 2026-12-27 additions: Claude Fable 5.2 (global only, per owner
+  // request), OpenAI GPT-6.2 Sol and GPT-6.3 Astra (us. + global.; their
+  // model cards say in-Region invocation is NOT supported on
+  // bedrock-runtime). Pinned exactly, read straight from the synthesized
+  // policy rather than via Match.arrayWith (order-insensitive and exact).
+  function bedrockStatementResources(sid: string): string[] {
+    const { cluster } = makeApp('mvp');
+    const resources = Template.fromStack(cluster).toJSON().Resources as Record<string, {
+      Type: string; Properties?: { PolicyDocument?: { Statement?: { Sid?: string; Action?: unknown; Resource?: string | string[] }[] } };
+    }>;
+    const stmts = Object.values(resources)
+      .filter((r) => r.Type === 'AWS::IAM::Policy')
+      .flatMap((r) => r.Properties?.PolicyDocument?.Statement ?? [])
+      .filter((st) => st.Sid === sid);
+    expect(stmts).toHaveLength(1);
+    expect(stmts[0].Action).toEqual(['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream']);
+    const r = stmts[0].Resource;
+    return Array.isArray(r) ? r : [r as string];
+  }
+
+  test('BedrockInvokeRole grants exactly the expected inference-profile ARNs (incl. Fable 5.2, GPT-6.2 Sol, GPT-6.3 Astra)', () => {
+    const p = (id: string) => `arn:aws:bedrock:us-west-2:123456789012:inference-profile/${id}`;
+    const got = bedrockStatementResources('InvokeAllowlistedModelsViaInferenceProfile');
+    expect([...got].sort()).toEqual([
+      'us.anthropic.claude-sonnet-5-5',
+      'us.anthropic.claude-sonnet-5-6',
+      'us.anthropic.claude-opus-5-5',
+      'us.anthropic.claude-haiku-5-5',
+      'us.openai.gpt-6.2-sol',
+      'us.openai.gpt-6.3-astra',
+      'global.anthropic.claude-sonnet-5-5',
+      'global.anthropic.claude-sonnet-5-6',
+      'global.anthropic.claude-opus-5-5',
+      'global.anthropic.claude-haiku-5-5',
+      'global.anthropic.claude-fable-5-2',
+      'global.openai.gpt-6.2-sol',
+      'global.openai.gpt-6.3-astra',
+    ].map(p).sort());
+    // Fable is global-only: no us.* profile was requested.
+    expect(got).not.toContain(p('us.anthropic.claude-fable-5-2'));
+  });
+
+  test('BedrockInvokeRole grants the new models\' fan-out foundation-model ARNs, and only those', () => {
+    const got = bedrockStatementResources('InvokeAllowlistedModelsViaUnderlyingFoundationModel');
+    const fm = (region: string, id: string) => `arn:aws:bedrock:${region}::foundation-model/${id}`;
+    const forModel = (id: string) => got.filter((a) => a.endsWith(`::foundation-model/${id}`)).sort();
+    // global.* only: region-less + us-west-2 (the global.* fan-out shape).
+    expect(forModel('anthropic.claude-fable-5-2')).toEqual([
+      fm('', 'anthropic.claude-fable-5-2'),
+      fm('us-west-2', 'anthropic.claude-fable-5-2'),
+    ].sort());
+    // us.* (us-east-1/us-east-2/us-west-2) + global.* (region-less + us-west-2), deduped.
+    for (const id of ['openai.gpt-6.2-sol', 'openai.gpt-6.3-astra']) {
+      expect(forModel(id)).toEqual([
+        fm('', id), fm('us-east-1', id), fm('us-east-2', id), fm('us-west-2', id),
+      ].sort());
+    }
+    // 7 models: 6 with us.+global. (4 ARNs each) + Fable global-only (2).
+    expect(got).toHaveLength(6 * 4 + 2);
+    expect(new Set(got).size).toBe(got.length);
+  });
+
+  test('bedrockInvokeModelIds is exactly the per-model profile IDs, never a bare/in-Region foundation ID', () => {
+    const { cluster } = makeApp('mvp');
+    expect(cluster.bedrockInvokeModelIds.join(',')).toBe(EXPECTED_BEDROCK_INVOKE_MODEL_IDS);
+    for (const id of cluster.bedrockInvokeModelIds) {
+      expect(id).toMatch(/^(us|global)\./);
+    }
+    expect(cluster.bedrockInvokeModelIds).not.toContain('openai.gpt-6.2-sol');
+    expect(cluster.bedrockInvokeModelIds).not.toContain('openai.gpt-6.3-astra');
+    expect(cluster.bedrockInvokeModelIds).not.toContain('us.anthropic.claude-fable-5-2');
   });
 
   test('BedrockInvokeRole is exposed and emits a CfnOutput for its ARN', () => {
@@ -434,6 +525,8 @@ describe('PlatformStack', () => {
     // '["us.anthropic...","..."]'.
     expect(clusterConfigManifest).toContain(`"BEDROCK_INVOKE_MODEL_IDS":"${expectedCommaJoined}"`);
     expect(clusterConfigManifest).not.toContain('BEDROCK_INVOKE_MODEL_IDS\\":\\"[');
+    // Pinned literally, not just derived from cluster.bedrockInvokeModelIds.
+    expect(clusterConfigManifest).toContain(`"BEDROCK_INVOKE_MODEL_IDS":"${EXPECTED_BEDROCK_INVOKE_MODEL_IDS}"`);
   });
 
   test('ACM cert configured for the hostname', () => {
