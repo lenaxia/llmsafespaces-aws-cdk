@@ -37,6 +37,8 @@ function makeApp(tier: 'mvp' | 'prod') {
     adminRoleArn: 'arn:aws:iam::123456789012:role/Admin',
     nodeInstanceTypes: ['m6a.large', 't3a.large'],
     nodeSpot: tier === 'mvp',
+    armNodeEnabled: false,
+    armNodeInstanceTypes: ['r7g.large'],
     displayRegion: 'us-west-2',
     awsProfile: 'test',
     opsRepoUrl: 'https://github.com/example/ops.git',
@@ -179,6 +181,8 @@ describe('DataStack', () => {
       adminRoleArn: 'arn:aws:iam::123456789012:role/Admin',
       nodeInstanceTypes: ['m6a.large'],
       nodeSpot: true,
+      armNodeEnabled: false,
+      armNodeInstanceTypes: ['r7g.large'],
       displayRegion: 'us-west-2',
       awsProfile: 'test',
       opsRepoUrl: 'https://github.com/example/ops.git',
@@ -468,6 +472,8 @@ describe('PlatformStack', () => {
       adminRoleArn: 'arn:aws:iam::111111111111:role/Admin',
       nodeInstanceTypes: ['t3a.large'],
       nodeSpot: true, displayRegion: 'us-west-2', awsProfile: 'default',
+      armNodeEnabled: false,
+      armNodeInstanceTypes: ['r7g.large'],
       opsRepoUrl: 'https://github.com/example/ops.git', opsRepoBranch: 'main',
     });
     const data = new DataStack(app, 'ImportCert-Data', {
