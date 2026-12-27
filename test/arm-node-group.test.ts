@@ -26,6 +26,7 @@ function makeClusterTemplate(armNodeEnabled: boolean) {
     adminRoleArn: 'arn:aws:iam::123456789012:role/Admin',
     nodeInstanceTypes: ['m6a.xlarge', 'm5a.xlarge', 't3a.xlarge'],
     nodeSpot: true,
+    x86NodeEnabled: true,
     armNodeEnabled,
     armNodeInstanceTypes: ['r7g.2xlarge', 'r6g.2xlarge', 'r8g.2xlarge'],
     displayRegion: 'us-west-2',
@@ -90,6 +91,7 @@ describe('Graviton arm64 node group (Phase 3)', () => {
       adminRoleArn: 'arn:aws:iam::123456789012:role/Admin',
       nodeInstanceTypes: ['m6a.xlarge'],
       nodeSpot: true,
+      x86NodeEnabled: true,
       armNodeEnabled: true,
       armNodeInstanceTypes: ['r8g.4xlarge'], // deliberately different from the default
       displayRegion: 'us-west-2',

@@ -26,6 +26,7 @@ function synthClusterStack() {
     adminRoleArn: 'arn:aws:iam::123456789012:role/Admin',
     nodeInstanceTypes: ['m6a.large', 't3a.large'],
     nodeSpot: true,
+    x86NodeEnabled: true,
     armNodeEnabled: false,
     armNodeInstanceTypes: ['r7g.large'],
     displayRegion: 'us-west-2',

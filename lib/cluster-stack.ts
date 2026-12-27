@@ -175,6 +175,8 @@ export interface ClusterStackProps extends cdk.StackProps {
   readonly nodeInstanceTypes: readonly string[];
   /** Whether to use spot capacity for the node group. */
   readonly nodeSpot: boolean;
+  /** Whether to keep the original x86 managed node group. */
+  readonly x86NodeEnabled: boolean;
   /** Whether to add the second, arm64 (Graviton) managed node group. */
   readonly armNodeEnabled: boolean;
   /** Instance types for the arm64 node group (only used when armNodeEnabled is true). */
@@ -252,13 +254,23 @@ export class ClusterStack extends cdk.Stack {
     this.cluster = this.buildCluster(props);
     this.clusterSecurityGroup = this.cluster.clusterSecurityGroup;
 
-    const nodeGroup = this.buildNodeGroup(props);
-    if (props.armNodeEnabled) {
-      this.buildArmNodeGroup(props);
+    const nodeGroup = props.x86NodeEnabled ? this.buildNodeGroup(props) : undefined;
+    const armNodeGroup = props.armNodeEnabled ? this.buildArmNodeGroup(props) : undefined;
+    if (!nodeGroup && !armNodeGroup) {
+      throw new Error(
+        'ClusterStack: at least one of x86NodeEnabled or armNodeEnabled must be true -- a cluster with zero node groups cannot schedule anything, including the ALB controller this stack installs next.'
+      );
     }
+    // Anything below that just needs SOME node group to exist before
+    // it can schedule (the ALB controller's webhook pod, Flux's own
+    // controllers, the gVisor installer DaemonSet) uses whichever
+    // group is actually present -- never specifically the x86 one, so
+    // Phase 5 (x86NodeEnabled=false) doesn't dangle a dependency on a
+    // node group that no longer exists.
+    const primaryNodeGroup = nodeGroup ?? armNodeGroup!;
     this.grantClusterAdmin(props.adminRoleArn);
     this.installEbsCsiDriver();
-    const albController = this.installAlbController(nodeGroup);
+    const albController = this.installAlbController(primaryNodeGroup);
     this.externalSecretsRole = this.buildExternalSecretsRole();
     this.bedrockInvokeRole = this.buildBedrockInvokeRole();
     // Per explicit user instruction 2026-12-23: enable the "global."
@@ -279,10 +291,10 @@ export class ClusterStack extends cdk.Stack {
       ...BEDROCK_INVOKE_MODEL_IDS().map((id) => `global.${id}`),
     ];
     this.tunnelsSidecarRole = this.buildTunnelsSidecarRole();
-    this.installFlux(nodeGroup, albController, props);
+    this.installFlux(primaryNodeGroup, albController, props);
 
     const gvisorInstaller = buildGvisorInstaller(this.cluster);
-    gvisorInstaller.node.addDependency(nodeGroup);
+    gvisorInstaller.node.addDependency(primaryNodeGroup);
 
     this.emitOutputs(props);
   }
