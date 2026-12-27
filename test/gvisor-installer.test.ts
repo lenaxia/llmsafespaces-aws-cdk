@@ -1,5 +1,4 @@
 import * as cdk from 'aws-cdk-lib';
-import * as os from 'os';
 import * as path from 'path';
 import { Template } from 'aws-cdk-lib/assertions';
 
@@ -7,9 +6,13 @@ import { NetworkStack } from '../lib/network-stack';
 import { ClusterStack } from '../lib/cluster-stack';
 import { haPostureFor } from '../lib/config';
 
-// Mirrors test/stacks.test.ts's own outdir convention (see its comment on
-// why): keep synths out of a fresh /tmp/cdk.outXXXXXX each run.
-const TEST_OUTDIR = path.join(os.tmpdir(), 'cdk.out.gvisor-installer-test');
+// Repo-local outdir (already gitignored), same convention as
+// test/stacks.test.ts: a plain `new cdk.App()` leaves a fresh
+// /tmp/cdk.outXXXXXX behind on every call and never cleans it up, and
+// even a FIXED name under os.tmpdir() trips stacks.test.ts's own
+// hygiene check (it scans os.tmpdir() for any new cdk.out* entry) when
+// both files run in the same Jest pass. A repo-local dir avoids both.
+const TEST_OUTDIR = path.join(__dirname, '..', 'cdk.out.gvisor-installer-test');
 
 function synthClusterStack() {
   const app = new cdk.App({ outdir: TEST_OUTDIR });
@@ -23,6 +26,8 @@ function synthClusterStack() {
     adminRoleArn: 'arn:aws:iam::123456789012:role/Admin',
     nodeInstanceTypes: ['m6a.large', 't3a.large'],
     nodeSpot: true,
+    armNodeEnabled: false,
+    armNodeInstanceTypes: ['r7g.large'],
     displayRegion: 'us-west-2',
     awsProfile: 'test',
     opsRepoUrl: 'https://github.com/example/ops.git',

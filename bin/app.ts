@@ -39,6 +39,8 @@ class LlmSafeSpacesStage extends cdk.Stage {
       adminRoleArn: config.adminRoleArn,
       nodeInstanceTypes: config.nodeInstanceTypes,
       nodeSpot: config.nodeSpot,
+      armNodeEnabled: config.armNodeEnabled,
+      armNodeInstanceTypes: config.armNodeInstanceTypes,
       displayRegion: config.region,
       awsProfile: config.awsProfile,
       opsRepoUrl: config.opsRepoUrl,

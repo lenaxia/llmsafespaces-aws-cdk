@@ -175,6 +175,10 @@ export interface ClusterStackProps extends cdk.StackProps {
   readonly nodeInstanceTypes: readonly string[];
   /** Whether to use spot capacity for the node group. */
   readonly nodeSpot: boolean;
+  /** Whether to add the second, arm64 (Graviton) managed node group. */
+  readonly armNodeEnabled: boolean;
+  /** Instance types for the arm64 node group (only used when armNodeEnabled is true). */
+  readonly armNodeInstanceTypes: readonly string[];
   /** Region for output messages. */
   readonly displayRegion: string;
   /** AWS CLI profile name (cosmetic, for the KubectlCmd output). */
@@ -193,7 +197,9 @@ export interface ClusterStackProps extends cdk.StackProps {
  * kubeVersion: ">=1.35.0-0".)
  *
  * Pulls in:
- *   - Managed node group (AL2023, AMD64) with tier-driven sizing
+ *   - Managed node group (AL2023, AMD64, tier-driven sizing) plus an
+ *     optional second, arm64/Graviton managed node group
+ *     (armNodeEnabled) for the Graviton migration
  *   - EBS CSI driver addon (workspace PVCs) + gp3 default StorageClass
  *   - AWS Load Balancer Controller (ALB ingress)
  *   - cert-manager (chart's validating webhooks need it)
@@ -205,9 +211,15 @@ export interface ClusterStackProps extends cdk.StackProps {
  * /etc/containerd/config.toml. Bottlerocket's containerd config is
  * partially immutable; AL2023's is editable. Both have cgroup v2.
  *
- * Why AMD64 and not Graviton: lenaxia/LLMSafeSpaces#462 — the chart's
- * arm64 image manifests contain x86-64 binaries. Pods on Graviton
- * CrashLoopBackOff with `exec format error`. Switch back when fixed.
+ * AMD64-only history, now resolved: lenaxia/LLMSafeSpaces#462 found
+ * the chart's arm64 image manifests contained x86-64 binaries, so the
+ * node group stayed AMD64-only (CrashLoopBackOff with `exec format
+ * error` on arm64). As of 2026-12-26 every image the platform actually
+ * runs (live and on-demand) has been confirmed multi-arch — including
+ * a from-scratch multi-arch rebuild of reloader and the tunnels
+ * sidecar, and the gVisor installer's own arm64 fix
+ * (llmsafespaces-aws-cdk#23) — so armNodeEnabled adds a real, usable
+ * Graviton node group rather than reopening #462.
  */
 export class ClusterStack extends cdk.Stack {
   public readonly cluster: eks.Cluster;
@@ -241,6 +253,9 @@ export class ClusterStack extends cdk.Stack {
     this.clusterSecurityGroup = this.cluster.clusterSecurityGroup;
 
     const nodeGroup = this.buildNodeGroup(props);
+    if (props.armNodeEnabled) {
+      this.buildArmNodeGroup(props);
+    }
     this.grantClusterAdmin(props.adminRoleArn);
     this.installEbsCsiDriver();
     const albController = this.installAlbController(nodeGroup);
@@ -328,6 +343,49 @@ export class ClusterStack extends cdk.Stack {
       minSize: props.ha.nodeMinSize,
       maxSize: props.ha.nodeMaxSize,
       desiredSize: props.ha.nodeDesiredSize,
+      diskSize: 50,
+      labels: { workload: 'platform' },
+    });
+  }
+
+  /**
+   * Second, arm64 (Graviton) managed node group, added ALONGSIDE the
+   * existing x86 group (buildNodeGroup above) rather than modifying it
+   * in place -- an AMI type or instance-type change on an existing
+   * managed node group replaces it (every node drains/recreates at
+   * once), which is exactly the all-at-once blast radius the Graviton
+   * migration runbook (Phase 3) is designed to avoid. This group gets
+   * its own role, its own logical ID, and its own instance-type list
+   * (armNodeInstanceTypes, configurable the same way nodeInstanceTypes
+   * is -- not a second hard-coded literal).
+   *
+   * Sizing (min 2 / max 4 / desired 2) is fixed rather than derived
+   * from props.ha: the x86 group's HA posture already covers prod vs.
+   * mvp tiering for the platform's steady-state capacity, and this
+   * group exists purely to host the arm64 migration/workload split, so
+   * it intentionally does not grow with tier the way the primary group
+   * does. Revisit if/when this becomes the sole node group (Phase 5 of
+   * the runbook removes the x86 group once the migration has soaked).
+   */
+  private buildArmNodeGroup(props: ClusterStackProps): eks.Nodegroup {
+    const armNodeRole = new iam.Role(this, 'ArmNodeRole', {
+      assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
+      managedPolicies: [
+        iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonEKSWorkerNodePolicy'),
+        iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonEKS_CNI_Policy'),
+        iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonEC2ContainerRegistryReadOnly'),
+        iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore'),
+      ],
+    });
+
+    return this.cluster.addNodegroupCapacity('ArmNodes', {
+      instanceTypes: props.armNodeInstanceTypes.map((t) => new ec2.InstanceType(t)),
+      amiType: eks.NodegroupAmiType.AL2023_ARM_64_STANDARD,
+      capacityType: eks.CapacityType.SPOT,
+      nodeRole: armNodeRole,
+      minSize: 2,
+      maxSize: 4,
+      desiredSize: 2,
       diskSize: 50,
       labels: { workload: 'platform' },
     });

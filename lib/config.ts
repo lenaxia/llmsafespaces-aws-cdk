@@ -52,6 +52,22 @@ export interface ResolvedConfig {
   /** Whether to use spot capacity for node group. */
   readonly nodeSpot: boolean;
   /**
+   * Whether to add a second, arm64 (Graviton) managed node group
+   * alongside the existing x86 one. Off by default so existing
+   * deployments are unaffected until explicitly opted in; the
+   * Graviton migration runbook flips this once the gVisor installer
+   * and every DaemonSet are confirmed arm64-ready.
+   */
+  readonly armNodeEnabled: boolean;
+  /**
+   * EC2 instance type strings for the arm64 node group (only used when
+   * armNodeEnabled is true). Kept as its own list, the same way
+   * nodeInstanceTypes is, rather than a hard-coded literal in
+   * cluster-stack.ts -- so the Graviton family can be changed without
+   * a code change, same as the x86 list already can be.
+   */
+  readonly armNodeInstanceTypes: readonly string[];
+  /**
    * Whether to enable ElastiCache Valkey transit encryption + AUTH.
    * Off by default because lenaxia/LLMSafeSpaces#465 means the chart's
    * Redis client doesn't support TLS yet. Flip when that ships upstream.
@@ -163,6 +179,18 @@ export function resolveConfig(scope: Construct): ResolvedConfig {
       't3a.xlarge',
     ]),
     nodeSpot: optional<boolean>(scope, 'nodeSpot', tier === 'mvp'),
+    // Graviton node group (Phase 3 of the arm64 migration runbook).
+    // r7g/r6g/r8g.2xlarge: 8 vCPU / 64 GiB, spot ~$0.14-0.21/hr each in
+    // us-west-2 as of 2026-12. Off by default -- flip armNodeEnabled
+    // once the gVisor installer's arm64 fix (llmsafespaces-aws-cdk#23)
+    // and every DaemonSet (Cilium, Falco, vector, node-exporter, EBS
+    // CSI) are confirmed arm64-ready on this cluster.
+    armNodeEnabled: optional<boolean>(scope, 'armNodeEnabled', false),
+    armNodeInstanceTypes: optional<readonly string[]>(scope, 'armNodeInstanceTypes', [
+      'r7g.2xlarge',
+      'r6g.2xlarge',
+      'r8g.2xlarge',
+    ]),
     valkeyTls: optional<boolean>(scope, 'valkeyTls', false),
     opsRepoUrl: optional<string>(scope, 'opsRepoUrl',
       'https://github.com/lenaxia/llmsafespaces-ops-prod.git'),
