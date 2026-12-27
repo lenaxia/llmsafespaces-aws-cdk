@@ -7,9 +7,11 @@ import { ClusterStack } from './cluster-stack';
 import { DataStack } from './data-stack';
 import { PlatformStack } from './platform-stack';
 import { MonitoringStack } from './monitoring-stack';
+import { ImageFactoryStack } from './image-factory-stack';
 
 /**
- * Stage containing one full deployment (Network + Cluster + Data + Platform).
+ * Stage containing one full deployment (Network + Cluster + Data + Platform
+ * + Monitoring, plus ImageFactory when `imageFactoryEnabled`).
  *
  * Using cdk.Stage so the same code can deploy multiple environments
  * (`Dev` and `Prod`, or `us-west-2` and `eu-west-1`) without duplicated
@@ -79,5 +81,19 @@ export class LlmSafeSpacesStage extends cdk.Stage {
       monthlyBudgetUsd: config.monthlyBudgetUsd,
       budgetEmail: config.alertEmail,
     });
+
+    // Image factory backend for the codebuild-ecr provider (design 01 §5).
+    // Off by default; when off, nothing here is constructed and the synth
+    // is identical to the pre-factory stage (snapshot-tested).
+    if (config.imageFactoryEnabled) {
+      new ImageFactoryStack(this, 'ImageFactory', {
+        tags,
+        cluster: cluster.cluster,
+        x86Image: config.imageFactoryX86Image,
+        armImage: config.imageFactoryArmImage,
+        buildComputeType: config.imageFactoryBuildComputeType,
+        mergeComputeType: config.imageFactoryMergeComputeType,
+      });
+    }
   }
 }

@@ -1,5 +1,7 @@
 import { Construct } from 'constructs';
 
+import { ALLOWED_COMPUTE_TYPES, FactoryComputeType } from './image-factory-buildspec';
+
 /**
  * Deployment tier — controls HA posture (NAT redundancy, RDS Multi-AZ,
  * Valkey replicas, node group sizing). Read from context as
@@ -87,6 +89,21 @@ export interface ResolvedConfig {
    * `grafana.hostname`.
    */
   readonly certificateArn?: string;
+  /**
+   * Whether to deploy ImageFactoryStack (ECR repo, context bucket, log
+   * group, CodeBuild batch project, build role, API IRSA role) — design
+   * 01-design.md §5.10. Default false: with it off the synth is byte-for-byte
+   * what it was before the stack existed (snapshot-tested).
+   */
+  readonly imageFactoryEnabled: boolean;
+  /** CodeBuild curated x86_64 image for the amd64 + merge tasks. */
+  readonly imageFactoryX86Image: string;
+  /** CodeBuild curated aarch64 image for the arm64 task. */
+  readonly imageFactoryArmImage: string;
+  /** Compute type of the per-arch build tasks (SMALL or MEDIUM). */
+  readonly imageFactoryBuildComputeType: FactoryComputeType;
+  /** Compute type of the merge task (SMALL or MEDIUM). */
+  readonly imageFactoryMergeComputeType: FactoryComputeType;
 }
 
 const CTX = 'llmsafespaces:';
@@ -128,6 +145,9 @@ export function resolveConfig(scope: Construct): ResolvedConfig {
   if (!adminRoleArn.startsWith('arn:aws:iam::')) {
     throw new Error(`'${CTX}adminRoleArn' must be an IAM role ARN, got '${adminRoleArn}'.`);
   }
+
+  const imageFactoryBuildComputeType = factoryComputeType(scope, 'imageFactoryBuildComputeType', 'BUILD_GENERAL1_MEDIUM');
+  const imageFactoryMergeComputeType = factoryComputeType(scope, 'imageFactoryMergeComputeType', 'BUILD_GENERAL1_SMALL');
 
   return {
     account,
@@ -177,7 +197,36 @@ export function resolveConfig(scope: Construct): ResolvedConfig {
     monthlyBudgetUsd: optional<number>(scope, 'monthlyBudgetUsd', 300),
     alertEmail: required<string>(scope, 'alertEmail'),
     certificateArn: optional<string | undefined>(scope, 'certificateArn', undefined),
+    imageFactoryEnabled: flag(scope, 'imageFactoryEnabled', false),
+    // Curated CodeBuild images (both ship docker + buildx; design §5.4).
+    imageFactoryX86Image: optional<string>(scope, 'imageFactoryX86Image',
+      'aws/codebuild/amazonlinux-x86_64-standard:6.0'),
+    imageFactoryArmImage: optional<string>(scope, 'imageFactoryArmImage',
+      'aws/codebuild/amazonlinux-aarch64-standard:4.0'),
+    imageFactoryBuildComputeType,
+    imageFactoryMergeComputeType,
   };
+}
+
+// A boolean context flag. `cdk deploy -c key=false` delivers the STRING
+// 'false', which a plain optional<boolean> would treat as truthy, so the
+// string forms are parsed explicitly and anything else is rejected.
+function flag(scope: Construct, key: string, fallback: boolean): boolean {
+  const v = optional<unknown>(scope, key, fallback);
+  if (v === true || v === 'true') return true;
+  if (v === false || v === 'false') return false;
+  throw new Error(`'${CTX}${key}' must be true or false, got '${String(v)}'.`);
+}
+
+// The batch's computeTypesAllowed restriction is SMALL/MEDIUM only (cost
+// guard, design §5.9); a pin outside it would fail every batch at runtime,
+// so reject it at synth.
+function factoryComputeType(scope: Construct, key: string, fallback: FactoryComputeType): FactoryComputeType {
+  const v = optional<string>(scope, key, fallback);
+  if (!(ALLOWED_COMPUTE_TYPES as readonly string[]).includes(v)) {
+    throw new Error(`'${CTX}${key}' must be one of ${ALLOWED_COMPUTE_TYPES.join(', ')}, got '${v}'.`);
+  }
+  return v as FactoryComputeType;
 }
 
 /**

@@ -26,6 +26,7 @@ The split: **CDK owns cloud-API resources** (one-shot, infrequent changes),
 | `Cluster` | EKS 1.32, AL2023 AMD64 nodes (spot for mvp, on-demand for prod), EBS CSI driver, AWS Load Balancer Controller, gVisor installer DaemonSet, **FluxCD installed and pointed at ops-prod** |
 | `Data` | RDS Postgres 17.10, ElastiCache Valkey 8 |
 | `Platform` | ACM cert, llmsafespaces + flux-system namespaces, four app-level Secrets Manager secrets, **cluster-config ConfigMap exposing all ARNs/endpoints to Flux** |
+| `ImageFactory` (opt-in, `imageFactoryEnabled`) | Backend for the API's `codebuild-ecr` image-factory provider: ECR repo `llmsafespaces/ws` (immutable final tags, mutable `staging-*`), S3 context bucket, log group, CodeBuild batch project `llmsafespaces-imagefactory` (native amd64 + arm64 builds merged into one index; CDK-owned buildspec in `lib/image-factory-buildspec.ts`), its service role, and the API's IRSA role. No GitHub credential or OIDC provider. |
 
 Everything beyond that — the chart install, ExternalSecrets, cert-manager,
 external-secrets-operator, future monitoring/security apps — lives in
@@ -114,6 +115,11 @@ All configuration lives in `cdk.context.json` (gitignored).
 | `llmsafespaces:valkeyTls` | no | `false` | Off until lenaxia/LLMSafeSpaces#465 |
 | `llmsafespaces:opsRepoUrl` | no | `https://github.com/lenaxia/llmsafespaces-ops-prod.git` | Flux GitRepository source |
 | `llmsafespaces:opsRepoBranch` | no | `main` | |
+| `llmsafespaces:imageFactoryEnabled` | no | `false` | Deploy `ImageFactoryStack`. Off = synth unchanged (snapshot-tested) |
+| `llmsafespaces:imageFactoryX86Image` | no | `aws/codebuild/amazonlinux-x86_64-standard:6.0` | amd64 + merge task image |
+| `llmsafespaces:imageFactoryArmImage` | no | `aws/codebuild/amazonlinux-aarch64-standard:4.0` | arm64 task image |
+| `llmsafespaces:imageFactoryBuildComputeType` | no | `BUILD_GENERAL1_MEDIUM` | Per-arch tasks; `SMALL` or `MEDIUM` only (batch restriction) |
+| `llmsafespaces:imageFactoryMergeComputeType` | no | `BUILD_GENERAL1_SMALL` | Merge task; `SMALL` or `MEDIUM` only |
 
 ## Multi-environment deploy
 
