@@ -455,6 +455,12 @@ export class ClusterStack extends cdk.Stack {
       provisioner: 'ebs.csi.aws.com',
       volumeBindingMode: 'WaitForFirstConsumer',
       reclaimPolicy: 'Delete',
+      // Lets a workspace's PVC be resized in place (kubectl patch pvc
+      // ... spec.resources.requests.storage, or any future platform
+      // disk-size-bump path) instead of requiring a delete+recreate
+      // of the volume. gp3 (the EBS CSI driver backing this class)
+      // supports online expansion; this was simply never turned on.
+      allowVolumeExpansion: true,
       parameters: { type: 'gp3', encrypted: 'true' },
     });
   }
