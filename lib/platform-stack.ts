@@ -35,13 +35,6 @@ export interface PlatformStackProps extends cdk.StackProps {
    * it's replacing.
    */
   readonly kubernetesApiHost: string;
-  /** Per-image OCI refs from context. */
-  readonly imageRefs: {
-    readonly api: string;
-    readonly controller: string;
-    readonly frontend: string;
-    readonly base: string;
-  };
   /**
    * Optional pre-provisioned ACM cert ARN. When set, the cert is
    * imported (no lifecycle management). When unset, a new cert is
@@ -208,26 +201,6 @@ export class PlatformStack extends cdk.Stack {
     appSecrets: ReturnType<PlatformStack['buildAppSecrets']>,
     namespaceDep: eks.KubernetesManifest,
   ): void {
-    // Helper to split a "repo:tag" image ref into separate fields for
-    // the chart's image template (which doesn't yet support digest pinning;
-    // see lenaxia/LLMSafeSpaces#476).
-    const splitImage = (ref: string): { repo: string; tag: string } => {
-      const atIdx = ref.indexOf('@');
-      if (atIdx >= 0) {
-        // Digest form: repo@sha256:abc. Chart can't consume; we pass
-        // repo + the digest with leading `@` stripped as a tag. (Chart
-        // composes `repo:tag`, producing `repo:sha256:...` which won't
-        // resolve. Operators using digest pinning need to wait for #476.)
-        return { repo: ref.slice(0, atIdx), tag: ref.slice(atIdx + 1) };
-      }
-      const colonIdx = ref.lastIndexOf(':');
-      return { repo: ref.slice(0, colonIdx), tag: ref.slice(colonIdx + 1) };
-    };
-    const api = splitImage(props.imageRefs.api);
-    const controller = splitImage(props.imageRefs.controller);
-    const frontend = splitImage(props.imageRefs.frontend);
-    const base = splitImage(props.imageRefs.base);
-
     const cm = new eks.KubernetesManifest(this, 'ClusterConfig', {
       cluster: props.cluster,
       manifest: [{
@@ -286,16 +259,6 @@ export class PlatformStack extends cdk.Stack {
           // Kubernetes API endpoint (host only) — Cilium's
           // kubeProxyReplacement=true mode needs it directly.
           KUBERNETES_API_HOST: props.kubernetesApiHost,
-
-          // Image refs (split repo:tag for chart template compatibility)
-          IMAGE_REPO_API: api.repo,
-          IMAGE_TAG_API: api.tag,
-          IMAGE_REPO_CONTROLLER: controller.repo,
-          IMAGE_TAG_CONTROLLER: controller.tag,
-          IMAGE_REPO_FRONTEND: frontend.repo,
-          IMAGE_TAG_FRONTEND: frontend.tag,
-          IMAGE_REPO_BASE: base.repo,
-          IMAGE_TAG_BASE: base.tag,
         },
       }],
       overwrite: true,
