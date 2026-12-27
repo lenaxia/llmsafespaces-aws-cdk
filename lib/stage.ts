@@ -56,6 +56,24 @@ export class LlmSafeSpacesStage extends cdk.Stage {
       valkeyTls: config.valkeyTls,
     });
 
+    // Image factory backend for the codebuild-ecr provider (design 01 §5).
+    // Off by default; when off, nothing here is constructed and the synth
+    // is identical to the pre-factory stage (snapshot-tested).
+    // Constructed before PlatformStack so its hand-off values (role ARN,
+    // project, repo URI, bucket, log group) can be written into the
+    // cluster-config ConfigMap; CDK turns them into cross-stack exports and
+    // orders Platform after ImageFactory.
+    const imageFactory = config.imageFactoryEnabled
+      ? new ImageFactoryStack(this, 'ImageFactory', {
+          tags,
+          cluster: cluster.cluster,
+          x86Image: config.imageFactoryX86Image,
+          armImage: config.imageFactoryArmImage,
+          buildComputeType: config.imageFactoryBuildComputeType,
+          mergeComputeType: config.imageFactoryMergeComputeType,
+        })
+      : undefined;
+
     new PlatformStack(this, 'Platform', {
       tags,
       cluster: cluster.cluster,
@@ -71,6 +89,7 @@ export class LlmSafeSpacesStage extends cdk.Stage {
       // cluster.cluster.clusterEndpoint is `https://<host>` at synth-time.
       kubernetesApiHost: cdk.Fn.select(1, cdk.Fn.split('//', cluster.cluster.clusterEndpoint)),
       certificateArn: config.certificateArn,
+      imageFactory: imageFactory?.handoff,
     });
 
     new MonitoringStack(this, 'Monitoring', {
@@ -81,19 +100,5 @@ export class LlmSafeSpacesStage extends cdk.Stage {
       monthlyBudgetUsd: config.monthlyBudgetUsd,
       budgetEmail: config.alertEmail,
     });
-
-    // Image factory backend for the codebuild-ecr provider (design 01 §5).
-    // Off by default; when off, nothing here is constructed and the synth
-    // is identical to the pre-factory stage (snapshot-tested).
-    if (config.imageFactoryEnabled) {
-      new ImageFactoryStack(this, 'ImageFactory', {
-        tags,
-        cluster: cluster.cluster,
-        x86Image: config.imageFactoryX86Image,
-        armImage: config.imageFactoryArmImage,
-        buildComputeType: config.imageFactoryBuildComputeType,
-        mergeComputeType: config.imageFactoryMergeComputeType,
-      });
-    }
   }
 }
