@@ -52,6 +52,15 @@ export interface ResolvedConfig {
   /** Whether to use spot capacity for node group. */
   readonly nodeSpot: boolean;
   /**
+   * Whether to keep the original x86 managed node group. Default true
+   * (unchanged behavior). Phase 5 of the Graviton migration runbook
+   * flips this to false once every workload has soaked cleanly on the
+   * arm64 node group -- removes the x86 group rather than leaving it
+   * at desired=0, since an idle-but-present node group still costs
+   * nothing but adds no value once the migration is done.
+   */
+  readonly x86NodeEnabled: boolean;
+  /**
    * Whether to add a second, arm64 (Graviton) managed node group
    * alongside the existing x86 one. Off by default so existing
    * deployments are unaffected until explicitly opted in; the
@@ -179,6 +188,10 @@ export function resolveConfig(scope: Construct): ResolvedConfig {
       't3a.xlarge',
     ]),
     nodeSpot: optional<boolean>(scope, 'nodeSpot', tier === 'mvp'),
+    // Phase 5 of the Graviton migration runbook: flip to false once
+    // the arm64 node group has soaked workloads cleanly, to remove the
+    // original x86 group rather than leaving it at desired=0.
+    x86NodeEnabled: optional<boolean>(scope, 'x86NodeEnabled', true),
     // Graviton node group (Phase 3 of the arm64 migration runbook).
     // r7g/r6g/r8g.2xlarge: 8 vCPU / 64 GiB, spot ~$0.14-0.21/hr each in
     // us-west-2 as of 2026-12. Off by default -- flip armNodeEnabled
