@@ -120,6 +120,10 @@ All configuration lives in `cdk.context.json` (gitignored).
 | `llmsafespaces:imageFactoryArmImage` | no | `aws/codebuild/amazonlinux-aarch64-standard:4.0` | arm64 task image |
 | `llmsafespaces:imageFactoryBuildComputeType` | no | `BUILD_GENERAL1_MEDIUM` | Per-arch tasks; `SMALL` or `MEDIUM` only (batch restriction) |
 | `llmsafespaces:imageFactoryMergeComputeType` | no | `BUILD_GENERAL1_SMALL` | Merge task; `SMALL` or `MEDIUM` only |
+| `llmsafespaces:imageFactoryBaseMirrorEnabled` | no | `false` | Story S7: ECR base mirror `llmsafespaces/base` + 6-hourly copy project `llmsafespaces-imagefactory-basemirror`; the factory buildspec honours the provider's `BASE_CONTEXT` (buildx named-context override, Dockerfile unchanged, upstream fallback on a miss). Adds cluster-config `IMAGE_FACTORY_BASE_MIRROR_REPO_URI`. Requires `imageFactoryEnabled` |
+| `llmsafespaces:imageFactoryBaseMirrorUpstream` | no | `ghcr.io/lenaxia/llmsafespaces/base` | Repository the copy job mirrors (anonymous read) |
+| `llmsafespaces:imageFactoryBaseMirrorTagPattern` | no | `^[0-9]{4}\.[0-9]{2}\.[0-9]+$` | Anchored ERE of tags to mirror (CalVer bases; legacy `0.x` bases stay upstream-only) |
+| `llmsafespaces:imageFactoryBaseMirrorTestProject` | no | `false` | S7 acceptance: also deploy `llmsafespaces-imagefactory-mirrortest`, the factory project with `ghcr.io` DNS-denied (and the mirror required) in every build task. Not for production |
 
 ## Multi-environment deploy
 

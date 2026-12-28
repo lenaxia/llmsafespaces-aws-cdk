@@ -53,3 +53,15 @@ jobs:
             -c llmsafespaces:alertEmail=ci@example.com \
             -c llmsafespaces:tier=mvp \
             -c llmsafespaces:imageFactoryEnabled=true
+
+      - name: cdk synth (image factory + base mirror + S7 test project)
+        run: |
+          npx cdk synth --quiet \
+            -c llmsafespaces:account=123456789012 \
+            -c llmsafespaces:hostname=test.example.com \
+            -c llmsafespaces:adminRoleArn=arn:aws:iam::123456789012:role/Admin \
+            -c llmsafespaces:alertEmail=ci@example.com \
+            -c llmsafespaces:tier=mvp \
+            -c llmsafespaces:imageFactoryEnabled=true \
+            -c llmsafespaces:imageFactoryBaseMirrorEnabled=true \
+            -c llmsafespaces:imageFactoryBaseMirrorTestProject=true

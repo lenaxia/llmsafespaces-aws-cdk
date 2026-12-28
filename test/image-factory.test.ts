@@ -409,6 +409,8 @@ describe('ImageFactoryStack (imageFactoryEnabled=true)', () => {
 describe('every synthesized CodeBuild buildspec has a numeric version', () => {
   const FEATURE_CONTEXT: Record<string, unknown> = {
     'llmsafespaces:imageFactoryEnabled': true,
+    'llmsafespaces:imageFactoryBaseMirrorEnabled': true,
+    'llmsafespaces:imageFactoryBaseMirrorTestProject': true,
   };
 
   /** Inline buildspecs of every AWS::CodeBuild::Project, keyed `<template>/<logicalId>`. */
@@ -425,7 +427,8 @@ describe('every synthesized CodeBuild buildspec has a numeric version', () => {
 
   test.each(['mvp', 'prod'])('%s tier, all features on', (tier) => {
     const specs = buildSpecsOf(synthStageTemplates({ 'llmsafespaces:tier': tier, ...FEATURE_CONTEXT }));
-    expect(Object.keys(specs).length).toBeGreaterThan(0);
+    // factory + base mirror + mirror-test projects
+    expect(Object.keys(specs).length).toBeGreaterThanOrEqual(3);
     for (const [where, raw] of Object.entries(specs)) {
       // Inline JSON (BuildSpec.fromObject). A token-joined or YAML spec
       // would land here as a non-string / unparsable value: fail loudly so

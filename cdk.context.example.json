@@ -37,5 +37,11 @@
   "llmsafespaces:certificateArn": "arn:aws:acm:us-west-2:111111111111:certificate/00000000-0000-0000-0000-000000000000",
 
   "_comment_imageFactoryEnabled": "OPTIONAL: deploy ImageFactoryStack (ECR llmsafespaces/ws + CodeBuild batch project + API IRSA role) for the API's codebuild-ecr image-factory provider. Default false.",
-  "llmsafespaces:imageFactoryEnabled": false
+  "llmsafespaces:imageFactoryEnabled": false,
+
+  "_comment_imageFactoryBaseMirrorEnabled": "OPTIONAL (story S7): mirror the factory base (ghcr.io/lenaxia/llmsafespaces/base, CalVer tags) into ECR llmsafespaces/base every 6h, and let the codebuild-ecr provider's baseMirror setting resolve FROM from it (Dockerfile unchanged; falls back to upstream on a miss). Requires imageFactoryEnabled. Default false.",
+  "llmsafespaces:imageFactoryBaseMirrorEnabled": false,
+
+  "_comment_imageFactoryBaseMirrorTestProject": "OPTIONAL (S7 acceptance only): also deploy llmsafespaces-imagefactory-mirrortest, the factory project with ghcr.io DNS-denied inside every build task. Requires imageFactoryBaseMirrorEnabled. Default false.",
+  "llmsafespaces:imageFactoryBaseMirrorTestProject": false
 }
