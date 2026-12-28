@@ -34,6 +34,17 @@ export const STAGING_TAG_PREFIX = 'staging-';
  */
 export const PLATFORMS = ['linux/amd64', 'linux/arm64'] as const;
 
+/**
+ * The buildspec `version` — a NUMBER, never the string '0.2'. CodeBuild's
+ * batch-spec parser unmarshals `version` into a float64 and rejects a string
+ * (`YAML_FILE_ERROR … cannot unmarshal !!str \`0.2\` into float64`): every
+ * batch then fails in DOWNLOAD_SOURCE / DOWNLOAD_BATCHSPEC with CLIENT_ERROR
+ * (operator acceptance Phase 1, 2026-12-27; batches f311bce1, 7e01dd24).
+ * Single builds tolerate the string form, so only a real batch catches it;
+ * test/image-factory.test.ts guards every CodeBuild project's rendered spec.
+ */
+export const BUILDSPEC_VERSION = 0.2;
+
 /** Build-graph task identifiers. */
 export const TASK_AMD64 = 'amd64';
 export const TASK_ARM64 = 'arm64';
@@ -86,7 +97,7 @@ fi
 export function imageFactoryBuildSpec(opts: ImageFactoryBuildSpecOptions): Record<string, unknown> {
   const [amd64, arm64] = PLATFORMS;
   return {
-    version: '0.2',
+    version: BUILDSPEC_VERSION,
     batch: {
       'fast-fail': true,
       'build-graph': [
