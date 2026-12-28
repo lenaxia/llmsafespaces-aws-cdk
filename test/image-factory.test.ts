@@ -287,6 +287,20 @@ describe('ImageFactoryStack (imageFactoryEnabled=true)', () => {
     expect(JSON.stringify(spec)).not.toContain('ARCHS');
   });
 
+  test('the rendered buildspec version is the NUMBER 0.2, not the string "0.2"', () => {
+    // CodeBuild's batch parser rejects a string version (YAML_FILE_ERROR:
+    // cannot unmarshal !!str `0.2` into float64) -> every batch fails in
+    // DOWNLOAD_BATCHSPEC. Assert on the template text, not the TS object.
+    const [[, project]] = resourcesOfType('AWS::CodeBuild::Project');
+    const raw = project.Properties.Source.BuildSpec as string;
+    expect(typeof raw).toBe('string');
+    const spec = JSON.parse(raw);
+    expect(typeof spec.version).toBe('number');
+    expect(spec.version).toBe(0.2);
+    expect(raw).toMatch(/"version":\s*0\.2\s*[,}]/);
+    expect(raw).not.toMatch(/"version":\s*"/);
+  });
+
   // -- API IRSA role -------------------------------------------------------
   test('API role trust: cluster OIDC provider, sub = llmsafespaces-api SA, aud = sts', () => {
     const role = factoryJson.Resources[roleIdByPrefix('ImageFactoryApiRole')];
@@ -386,4 +400,42 @@ describe('ImageFactoryStack (imageFactoryEnabled=true)', () => {
       }
     }
   });
+});
+
+// Guard: EVERY CodeBuild project any stack synthesizes (all tiers, every
+// optional feature on) must carry a numeric buildspec `version`. A string
+// '0.2' passes single builds but fails every StartBuildBatch in
+// DOWNLOAD_BATCHSPEC (operator acceptance Phase 1, 2026-12-27).
+describe('every synthesized CodeBuild buildspec has a numeric version', () => {
+  const FEATURE_CONTEXT: Record<string, unknown> = {
+    'llmsafespaces:imageFactoryEnabled': true,
+  };
+
+  /** Inline buildspecs of every AWS::CodeBuild::Project, keyed `<template>/<logicalId>`. */
+  function buildSpecsOf(all: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [file, tpl] of Object.entries(all)) {
+      const res = ((tpl as any).Resources ?? {}) as Record<string, any>;
+      for (const [id, r] of Object.entries(res)) {
+        if (r.Type === 'AWS::CodeBuild::Project') out[`${file}/${id}`] = r.Properties?.Source?.BuildSpec;
+      }
+    }
+    return out;
+  }
+
+  test.each(['mvp', 'prod'])('%s tier, all features on', (tier) => {
+    const specs = buildSpecsOf(synthStageTemplates({ 'llmsafespaces:tier': tier, ...FEATURE_CONTEXT }));
+    expect(Object.keys(specs).length).toBeGreaterThan(0);
+    for (const [where, raw] of Object.entries(specs)) {
+      // Inline JSON (BuildSpec.fromObject). A token-joined or YAML spec
+      // would land here as a non-string / unparsable value: fail loudly so
+      // the guard is extended rather than silently skipped.
+      if (typeof raw !== 'string') throw new Error(`${where}: buildspec is not an inline string; extend this guard`);
+      let spec: any;
+      try { spec = JSON.parse(raw); } catch { throw new Error(`${where}: buildspec is not JSON; extend this guard`); }
+      expect({ where, type: typeof spec.version, version: spec.version })
+        .toEqual({ where, type: 'number', version: 0.2 });
+    }
+  });
+
 });

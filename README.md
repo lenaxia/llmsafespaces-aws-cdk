@@ -149,6 +149,43 @@ pins the chart release, and the chart pins every image to its own
 `appVersion` (the base image to the catalog-seed CalVer). Bumping a
 release is one ops-repo PR; no `cdk deploy`.
 
+### Image factory: post-deploy smoke batch (operator)
+
+Run after every `cdk deploy LlmSafeSpaces/ImageFactory` (owner/operator
+step; needs AWS credentials for the account). Unit tests cannot catch a
+buildspec that CodeBuild's **batch** parser rejects — a string
+`version: "0.2"` passes single builds but fails every `StartBuildBatch` in
+`DOWNLOAD_BATCHSPEC` with `YAML_FILE_ERROR … cannot unmarshal !!str` —
+so S6 acceptance includes one real 1-build batch:
+
+```bash
+PROJECT=llmsafespaces-imagefactory REGION=us-west-2
+SPEC=$(aws codebuild batch-get-projects --names "$PROJECT" --region "$REGION" \
+  --query 'projects[0].source.buildspec' --output text)
+# 1. the deployed buildspec's version is the NUMBER 0.2
+echo "$SPEC" | jq -e '(.version|type) == "number" and .version == 0.2'
+# 2. a 1-build batch that keeps the deployed `version` verbatim, runs `echo`
+SMOKE=$(echo "$SPEC" | jq -c '{version,
+  batch: {"build-graph": [{identifier: "smoke"}]},
+  phases: {build: {commands: ["echo image-factory-smoke-ok"]}}}')
+BATCH=$(aws codebuild start-build-batch --project-name "$PROJECT" --region "$REGION" \
+  --source-type-override NO_SOURCE --buildspec-override "$SMOKE" \
+  --query 'buildBatch.id' --output text)
+for i in $(seq 1 40); do   # bounded: ~10 min
+  S=$(aws codebuild batch-get-build-batches --ids "$BATCH" --region "$REGION" \
+    --query 'buildBatches[0].buildBatchStatus' --output text)
+  [ "$S" != IN_PROGRESS ] && break; sleep 15
+done
+aws codebuild batch-get-build-batches --ids "$BATCH" --region "$REGION" \
+  --query 'buildBatches[0].[buildBatchStatus, phases[].[phaseType, phaseStatus]]'
+```
+
+Pass: `DOWNLOAD_BATCHSPEC` is `SUCCEEDED` and the batch status is
+`SUCCEEDED`. A `CLIENT_ERROR` in `DOWNLOAD_SOURCE`/`DOWNLOAD_BATCHSPEC`
+means the deployed spec does not parse as a batch spec — do not hand the
+factory to the API. (`test/image-factory.test.ts` guards the numeric
+`version` for every CodeBuild project the stacks synthesize.)
+
 ### Tests
 ```bash
 npm test          # 22 tests covering Network/Cluster/Data/Platform + config validation
