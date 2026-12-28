@@ -292,7 +292,7 @@ echo "base mirror: $COPIED new tag(s); $(printf '%s\\n' "$WANT" | grep -c . || t
 /** The base-mirror copy project's buildspec (story S7). */
 export function baseMirrorBuildSpec(opts: BaseMirrorBuildSpecOptions): Record<string, unknown> {
   return {
-    version: '0.2',
+    version: BUILDSPEC_VERSION,
     env: {
       shell: 'bash',
       variables: { UPSTREAM: opts.upstream, TAG_PATTERN: opts.tagPattern },

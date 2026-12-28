@@ -46,9 +46,16 @@ const SPEC_OPTS = {
   mergeComputeType: 'BUILD_GENERAL1_SMALL' as const,
 };
 
-// sha256 of JSON.stringify(imageFactoryBuildSpec(SPEC_OPTS)) at aws-cdk#30
-// (ef4a6b4, before S7), recorded by running the pre-S7 function.
-const PRE_S7_BUILDSPEC_SHA256 = 'd8c7e897b51ac964adda2b9b5d0f1e482c40246d4eba59ecb8df3cf275112d4c';
+// sha256 of JSON.stringify(imageFactoryBuildSpec(SPEC_OPTS)) for the S6
+// buildspec as fixed by aws-cdk#33 (numeric `version: 0.2`): S7 must not
+// change the factory spec. The previous pin
+// d8c7e897b51ac964adda2b9b5d0f1e482c40246d4eba59ecb8df3cf275112d4c was the
+// aws-cdk#30 spec (ef4a6b4) with the STRING version '0.2', which CodeBuild's
+// batch parser rejects (YAML_FILE_ERROR, every batch CLIENT_ERROR in
+// DOWNLOAD_BATCHSPEC; operator acceptance Phase 1, 2026-12-27). Setting
+// version back to '0.2' on today's spec reproduces exactly the old hash, so
+// the version type is the only change.
+const PRE_S7_BUILDSPEC_SHA256 = '958f969d7a2180bb65b9b5d3ef8c1023edff396806be5556b5ec408dc5e3743d';
 
 let dirSeq = 0;
 function synth(ctx: Record<string, unknown>): Record<string, any> {
