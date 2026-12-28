@@ -68,6 +68,29 @@ export interface ResolvedConfig {
    */
   readonly armNodeInstanceTypes: readonly string[];
   /**
+   * Capacity type of the original arm64 group (`ArmNodes`). Default
+   * 'SPOT' (the previous hard-coded value). Separate from nodeSpot, which
+   * belongs to the x86 group. Capacity type is immutable on an EKS managed
+   * node group: changing this on a live group replaces it and drains every
+   * node at once. To change it with a controlled drain, use
+   * armNodeMigrationCapacityType instead.
+   */
+  readonly armNodeCapacityType: ArmNodeCapacityType;
+  /**
+   * Whether `ArmNodes` renders. Default true. Set false at the end of a
+   * migration, once the migration group runs every workload; requires
+   * armNodeMigrationCapacityType.
+   */
+  readonly armNodeOriginalGroupEnabled: boolean;
+  /**
+   * When set, adds a second arm64 group with this capacity type
+   * (`ArmNodesOnDemand` / `ArmNodesSpot`) alongside `ArmNodes`, so the
+   * old nodes can be cordoned and drained in a chosen order.
+   */
+  readonly armNodeMigrationCapacityType?: ArmNodeCapacityType;
+  /** Instance types for the migration group. Default: armNodeInstanceTypes. */
+  readonly armNodeMigrationInstanceTypes: readonly string[];
+  /**
    * Whether to enable ElastiCache Valkey transit encryption + AUTH.
    * Off by default because lenaxia/LLMSafeSpaces#465 means the chart's
    * Redis client doesn't support TLS yet. Flip when that ships upstream.
@@ -127,6 +150,15 @@ export interface ResolvedConfig {
 }
 
 const CTX = 'llmsafespaces:';
+
+export type ArmNodeCapacityType = 'SPOT' | 'ON_DEMAND';
+
+function armCapacityType(scope: Construct, key: string): ArmNodeCapacityType | undefined {
+  const v = optional<unknown>(scope, key, undefined);
+  if (v === undefined) return undefined;
+  if (v === 'SPOT' || v === 'ON_DEMAND') return v;
+  throw new Error(`'${CTX}${key}' must be 'SPOT' or 'ON_DEMAND', got '${String(v)}'.`);
+}
 
 function required<T>(scope: Construct, key: string): T {
   const v = scope.node.tryGetContext(`${CTX}${key}`) as T | undefined;
@@ -189,6 +221,17 @@ export function resolveConfig(scope: Construct): ResolvedConfig {
     throw new Error(`'${CTX}imageFactoryBaseMirrorTagPattern' must be anchored (^…$), got '${imageFactoryBaseMirrorTagPattern}'.`);
   }
 
+  const armNodeInstanceTypes = optional<readonly string[]>(scope, 'armNodeInstanceTypes', [
+    'r7g.2xlarge',
+    'r6g.2xlarge',
+    'r8g.2xlarge',
+  ]);
+  const armNodeOriginalGroupEnabled = flag(scope, 'armNodeOriginalGroupEnabled', true);
+  const armNodeMigrationCapacityType = armCapacityType(scope, 'armNodeMigrationCapacityType');
+  if (!armNodeOriginalGroupEnabled && !armNodeMigrationCapacityType) {
+    throw new Error(`'${CTX}armNodeOriginalGroupEnabled=false' requires '${CTX}armNodeMigrationCapacityType'.`);
+  }
+
   return {
     account,
     region: optional<string>(scope, 'region', 'us-west-2'),
@@ -225,11 +268,12 @@ export function resolveConfig(scope: Construct): ResolvedConfig {
     // and every DaemonSet (Cilium, Falco, vector, node-exporter, EBS
     // CSI) are confirmed arm64-ready on this cluster.
     armNodeEnabled: optional<boolean>(scope, 'armNodeEnabled', false),
-    armNodeInstanceTypes: optional<readonly string[]>(scope, 'armNodeInstanceTypes', [
-      'r7g.2xlarge',
-      'r6g.2xlarge',
-      'r8g.2xlarge',
-    ]),
+    armNodeInstanceTypes,
+    armNodeCapacityType: armCapacityType(scope, 'armNodeCapacityType') ?? 'SPOT',
+    armNodeOriginalGroupEnabled,
+    armNodeMigrationCapacityType,
+    armNodeMigrationInstanceTypes: optional<readonly string[]>(
+      scope, 'armNodeMigrationInstanceTypes', armNodeInstanceTypes),
     valkeyTls: optional<boolean>(scope, 'valkeyTls', false),
     opsRepoUrl: optional<string>(scope, 'opsRepoUrl',
       'https://github.com/lenaxia/llmsafespaces-ops-prod.git'),

@@ -13,8 +13,12 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import { KubectlV35Layer } from '@aws-cdk/lambda-layer-kubectl-v35';
 import { Construct } from 'constructs';
 
-import { HaPosture } from './config';
+import { ArmNodeCapacityType, HaPosture } from './config';
 import { buildGvisorInstaller } from './gvisor-installer';
+
+function toEksCapacityType(t: ArmNodeCapacityType): eks.CapacityType {
+  return t === 'ON_DEMAND' ? eks.CapacityType.ON_DEMAND : eks.CapacityType.SPOT;
+}
 
 /**
  * Inference-profile ARNs allowlisted for Bedrock-via-IRSA invocation.
@@ -246,6 +250,24 @@ export interface ClusterStackProps extends cdk.StackProps {
   readonly armNodeEnabled: boolean;
   /** Instance types for the arm64 node group (only used when armNodeEnabled is true). */
   readonly armNodeInstanceTypes: readonly string[];
+  /** Capacity type of the original arm64 group (`ArmNodes`). Default 'SPOT'. */
+  readonly armNodeCapacityType?: ArmNodeCapacityType;
+  /**
+   * Whether the original arm64 group (`ArmNodes`) renders. Default true.
+   * Set false only once a migration group (armNodeMigrationCapacityType)
+   * has taken over its workloads.
+   */
+  readonly armNodeOriginalGroupEnabled?: boolean;
+  /**
+   * When set, adds a second arm64 group with this capacity type
+   * alongside `ArmNodes` (logical ID `ArmNodesOnDemand` / `ArmNodesSpot`).
+   * Capacity type is immutable on an EKS managed node group, so changing
+   * it means a new group; running both lets nodes be cordoned and drained
+   * in a chosen order instead of EKS replacing every node at once.
+   */
+  readonly armNodeMigrationCapacityType?: ArmNodeCapacityType;
+  /** Instance types for the migration group. Default: armNodeInstanceTypes. */
+  readonly armNodeMigrationInstanceTypes?: readonly string[];
   /** Region for output messages. */
   readonly displayRegion: string;
   /** AWS CLI profile name (cosmetic, for the KubectlCmd output). */
@@ -320,8 +342,19 @@ export class ClusterStack extends cdk.Stack {
     this.clusterSecurityGroup = this.cluster.clusterSecurityGroup;
 
     const nodeGroup = props.x86NodeEnabled ? this.buildNodeGroup(props) : undefined;
-    const armNodeGroup = props.armNodeEnabled ? this.buildArmNodeGroup(props) : undefined;
-    if (!nodeGroup && !armNodeGroup) {
+    const armOriginalEnabled = props.armNodeOriginalGroupEnabled ?? true;
+    if (props.armNodeEnabled && !armOriginalEnabled && !props.armNodeMigrationCapacityType) {
+      throw new Error(
+        'ClusterStack: armNodeOriginalGroupEnabled=false requires armNodeMigrationCapacityType -- otherwise both arm64 node groups are disabled.'
+      );
+    }
+    const armNodeGroup = props.armNodeEnabled && armOriginalEnabled
+      ? this.buildArmNodeGroup(props)
+      : undefined;
+    const armMigrationNodeGroup = props.armNodeEnabled && props.armNodeMigrationCapacityType
+      ? this.buildArmMigrationNodeGroup(props, props.armNodeMigrationCapacityType)
+      : undefined;
+    if (!nodeGroup && !armNodeGroup && !armMigrationNodeGroup) {
       throw new Error(
         'ClusterStack: at least one of x86NodeEnabled or armNodeEnabled must be true -- a cluster with zero node groups cannot schedule anything, including the ALB controller this stack installs next.'
       );
@@ -332,7 +365,7 @@ export class ClusterStack extends cdk.Stack {
     // group is actually present -- never specifically the x86 one, so
     // Phase 5 (x86NodeEnabled=false) doesn't dangle a dependency on a
     // node group that no longer exists.
-    const primaryNodeGroup = nodeGroup ?? armNodeGroup!;
+    const primaryNodeGroup = nodeGroup ?? armNodeGroup ?? armMigrationNodeGroup!;
     this.grantClusterAdmin(props.adminRoleArn);
     this.installEbsCsiDriver();
     const albController = this.installAlbController(primaryNodeGroup);
@@ -458,8 +491,42 @@ export class ClusterStack extends cdk.Stack {
     return this.cluster.addNodegroupCapacity('ArmNodes', {
       instanceTypes: props.armNodeInstanceTypes.map((t) => new ec2.InstanceType(t)),
       amiType: eks.NodegroupAmiType.AL2023_ARM_64_STANDARD,
-      capacityType: eks.CapacityType.SPOT,
+      capacityType: toEksCapacityType(props.armNodeCapacityType ?? 'SPOT'),
       nodeRole: armNodeRole,
+      minSize: 2,
+      maxSize: 4,
+      desiredSize: 2,
+      diskSize: 50,
+      labels: { workload: 'platform' },
+    });
+  }
+
+  /**
+   * Temporary second arm64 group for a capacity-type change (see
+   * armNodeMigrationCapacityType). Same shape as buildArmNodeGroup except
+   * capacity type and instance types, with its own role so removing either
+   * group later removes only that group's role.
+   */
+  private buildArmMigrationNodeGroup(
+    props: ClusterStackProps,
+    capacityType: ArmNodeCapacityType,
+  ): eks.Nodegroup {
+    const suffix = capacityType === 'ON_DEMAND' ? 'OnDemand' : 'Spot';
+    const role = new iam.Role(this, `ArmNodeRole${suffix}`, {
+      assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
+      managedPolicies: [
+        iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonEKSWorkerNodePolicy'),
+        iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonEKS_CNI_Policy'),
+        iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonEC2ContainerRegistryReadOnly'),
+        iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore'),
+      ],
+    });
+    const instanceTypes = props.armNodeMigrationInstanceTypes ?? props.armNodeInstanceTypes;
+    return this.cluster.addNodegroupCapacity(`ArmNodes${suffix}`, {
+      instanceTypes: instanceTypes.map((t) => new ec2.InstanceType(t)),
+      amiType: eks.NodegroupAmiType.AL2023_ARM_64_STANDARD,
+      capacityType: toEksCapacityType(capacityType),
+      nodeRole: role,
       minSize: 2,
       maxSize: 4,
       desiredSize: 2,
