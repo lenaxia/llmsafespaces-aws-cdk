@@ -1,6 +1,11 @@
 import { Construct } from 'constructs';
 
-import { ALLOWED_COMPUTE_TYPES, FactoryComputeType } from './image-factory-buildspec';
+import {
+  ALLOWED_COMPUTE_TYPES,
+  BASE_MIRROR_DEFAULT_TAG_PATTERN,
+  BASE_MIRROR_DEFAULT_UPSTREAM,
+  FactoryComputeType,
+} from './image-factory-buildspec';
 
 /**
  * Deployment tier — controls HA posture (NAT redundancy, RDS Multi-AZ,
@@ -104,6 +109,21 @@ export interface ResolvedConfig {
   readonly imageFactoryBuildComputeType: FactoryComputeType;
   /** Compute type of the merge task (SMALL or MEDIUM). */
   readonly imageFactoryMergeComputeType: FactoryComputeType;
+  /**
+   * Story S7 (optional): deploy the ECR base mirror (`llmsafespaces/base`,
+   * a scheduled copy project, build-role pull, and IAM allowing the
+   * provider's BASE_CONTEXT). Default false; requires imageFactoryEnabled.
+   */
+  readonly imageFactoryBaseMirrorEnabled: boolean;
+  /** Upstream base repository the mirror copies (registry-qualified, no tag). */
+  readonly imageFactoryBaseMirrorUpstream: string;
+  /** Extended regex of upstream tags to mirror (default: CalVer YYYY.MM.x). */
+  readonly imageFactoryBaseMirrorTagPattern: string;
+  /**
+   * Also deploy the S7 acceptance-test project (ghcr.io DNS-denied inside
+   * every build task). Default false; requires imageFactoryBaseMirrorEnabled.
+   */
+  readonly imageFactoryBaseMirrorTestProject: boolean;
 }
 
 const CTX = 'llmsafespaces:';
@@ -148,6 +168,26 @@ export function resolveConfig(scope: Construct): ResolvedConfig {
 
   const imageFactoryBuildComputeType = factoryComputeType(scope, 'imageFactoryBuildComputeType', 'BUILD_GENERAL1_MEDIUM');
   const imageFactoryMergeComputeType = factoryComputeType(scope, 'imageFactoryMergeComputeType', 'BUILD_GENERAL1_SMALL');
+
+  const imageFactoryEnabled = flag(scope, 'imageFactoryEnabled', false);
+  const imageFactoryBaseMirrorEnabled = flag(scope, 'imageFactoryBaseMirrorEnabled', false);
+  const imageFactoryBaseMirrorTestProject = flag(scope, 'imageFactoryBaseMirrorTestProject', false);
+  if (imageFactoryBaseMirrorEnabled && !imageFactoryEnabled) {
+    throw new Error(`'${CTX}imageFactoryBaseMirrorEnabled' requires '${CTX}imageFactoryEnabled'.`);
+  }
+  if (imageFactoryBaseMirrorTestProject && !imageFactoryBaseMirrorEnabled) {
+    throw new Error(`'${CTX}imageFactoryBaseMirrorTestProject' requires '${CTX}imageFactoryBaseMirrorEnabled'.`);
+  }
+  const imageFactoryBaseMirrorUpstream = optional<string>(scope, 'imageFactoryBaseMirrorUpstream', BASE_MIRROR_DEFAULT_UPSTREAM);
+  if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z0-9]+(?::[0-9]{1,5})?\/[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$/.test(imageFactoryBaseMirrorUpstream)) {
+    throw new Error(`'${CTX}imageFactoryBaseMirrorUpstream' must be a registry-qualified repository without tag or digest, got '${imageFactoryBaseMirrorUpstream}'.`);
+  }
+  const imageFactoryBaseMirrorTagPattern = optional<string>(scope, 'imageFactoryBaseMirrorTagPattern', BASE_MIRROR_DEFAULT_TAG_PATTERN);
+  // Used only as a quoted grep -E argument; anchoring keeps a typo from
+  // mirroring every tag (each base is ~2 GiB).
+  if (!imageFactoryBaseMirrorTagPattern.startsWith('^') || !imageFactoryBaseMirrorTagPattern.endsWith('$')) {
+    throw new Error(`'${CTX}imageFactoryBaseMirrorTagPattern' must be anchored (^…$), got '${imageFactoryBaseMirrorTagPattern}'.`);
+  }
 
   return {
     account,
@@ -197,7 +237,7 @@ export function resolveConfig(scope: Construct): ResolvedConfig {
     monthlyBudgetUsd: optional<number>(scope, 'monthlyBudgetUsd', 300),
     alertEmail: required<string>(scope, 'alertEmail'),
     certificateArn: optional<string | undefined>(scope, 'certificateArn', undefined),
-    imageFactoryEnabled: flag(scope, 'imageFactoryEnabled', false),
+    imageFactoryEnabled,
     // Curated CodeBuild images (both ship docker + buildx; design §5.4).
     imageFactoryX86Image: optional<string>(scope, 'imageFactoryX86Image',
       'aws/codebuild/amazonlinux-x86_64-standard:6.0'),
@@ -205,6 +245,10 @@ export function resolveConfig(scope: Construct): ResolvedConfig {
       'aws/codebuild/amazonlinux-aarch64-standard:4.0'),
     imageFactoryBuildComputeType,
     imageFactoryMergeComputeType,
+    imageFactoryBaseMirrorEnabled,
+    imageFactoryBaseMirrorUpstream,
+    imageFactoryBaseMirrorTagPattern,
+    imageFactoryBaseMirrorTestProject,
   };
 }
 

@@ -71,6 +71,13 @@ export class LlmSafeSpacesStage extends cdk.Stage {
           armImage: config.imageFactoryArmImage,
           buildComputeType: config.imageFactoryBuildComputeType,
           mergeComputeType: config.imageFactoryMergeComputeType,
+          baseMirror: config.imageFactoryBaseMirrorEnabled
+            ? {
+                upstream: config.imageFactoryBaseMirrorUpstream,
+                tagPattern: config.imageFactoryBaseMirrorTagPattern,
+                testProject: config.imageFactoryBaseMirrorTestProject,
+              }
+            : undefined,
         })
       : undefined;
 
