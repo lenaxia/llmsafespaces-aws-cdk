@@ -24,6 +24,24 @@
   "_comment_nodeSpot": "Spot vs on-demand. Defaults to true for mvp, false for prod.",
   "llmsafespaces:nodeSpot": true,
 
+  "_comment_x86NodeEnabled": "Keep the original x86 managed node group. Default true. The live deployment runs arm64 only (false).",
+  "llmsafespaces:x86NodeEnabled": false,
+
+  "_comment_armNodeEnabled": "Add the arm64 (Graviton) managed node group(s). Default false.",
+  "llmsafespaces:armNodeEnabled": true,
+
+  "_comment_armNodeInstanceTypes": "Instance types of the original arm64 group (ArmNodes). Changing this on a live group replaces it.",
+  "llmsafespaces:armNodeInstanceTypes": ["r7g.2xlarge", "r6g.2xlarge", "r8g.2xlarge"],
+
+  "_comment_armNodeMigrationCapacityType": "SPOT or ON_DEMAND. When set, adds a second arm64 group (ArmNodesOnDemand / ArmNodesSpot) with its own role. The live deployment runs ON_DEMAND only (owner decision 2026-12-27, PR #34).",
+  "llmsafespaces:armNodeMigrationCapacityType": "ON_DEMAND",
+
+  "_comment_armNodeMigrationInstanceTypes": "Instance types of the migration group. Default: armNodeInstanceTypes. Live: m7g.4xlarge (CPU-bound workloads).",
+  "llmsafespaces:armNodeMigrationInstanceTypes": ["m7g.4xlarge"],
+
+  "_comment_armNodeOriginalGroupEnabled": "Whether ArmNodes (the original group, armNodeCapacityType, default SPOT) renders. Default true. false removes it; requires armNodeMigrationCapacityType. Live: false (Spot group removed 2026-12-30).",
+  "llmsafespaces:armNodeOriginalGroupEnabled": false,
+
   "_comment_valkeyTls": "Enable Valkey transit encryption + AUTH. Off until lenaxia/LLMSafeSpaces#465 ships TLS support in the chart's Redis client.",
   "llmsafespaces:valkeyTls": false,
 
