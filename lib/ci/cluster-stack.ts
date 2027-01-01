@@ -9,6 +9,8 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { KubectlV35Layer } from '@aws-cdk/lambda-layer-kubectl-v35';
 import { Construct } from 'constructs';
+import * as fs from 'fs';
+import * as path from 'path';
 
 import { CI_CLUSTER_NAME, CI_KARPENTER_NODE_ROLE_NAME, CiConfig } from './config';
 
@@ -29,6 +31,15 @@ export const CI_NODE_MANAGED_POLICIES = [
  * images live in the same account in fallback mode). Cross-account pulls
  * (EKS add-on and GuardDuty agent registries) are unaffected.
  */
+/**
+ * AL2023 nodeadm waits on ec2:DescribeInstances during bootstrap;
+ * AmazonEKSWorkerNodeMinimalPolicy omits it, so nodes never join without
+ * it (seen on first deploy 2027-01-01). Read-only.
+ */
+export function nodeadmDescribe(): iam.PolicyStatement {
+  return new iam.PolicyStatement({ sid: 'NodeadmDescribeInstances', actions: ['ec2:DescribeInstances'], resources: ['*'] });
+}
+
 export function ownAccountEcrDeny(stack: cdk.Stack, ptcPrefix: string): iam.PolicyStatement {
   return new iam.PolicyStatement({
     sid: 'DenyOwnAccountEcrExceptPullThrough',
@@ -227,6 +238,7 @@ export class CiClusterStack extends cdk.Stack {
       managedPolicies: CI_NODE_MANAGED_POLICIES.map((p) => iam.ManagedPolicy.fromAwsManagedPolicyName(p)),
     });
     role.addToPolicy(ownAccountEcrDeny(this, ECR_PUBLIC_PTC_PREFIX));
+    role.addToPolicy(nodeadmDescribe());
     const lt = new ec2.LaunchTemplate(this, 'SystemNodeLt', {
       requireImdsv2: true,
       httpPutResponseHopLimit: 1,
@@ -260,6 +272,7 @@ export class CiClusterStack extends cdk.Stack {
       resources: [`arn:${this.partition}:ecr:${this.region}:${this.account}:repository/${ECR_PUBLIC_PTC_PREFIX}/*`],
     }));
     role.addToPolicy(ownAccountEcrDeny(this, ECR_PUBLIC_PTC_PREFIX));
+    role.addToPolicy(nodeadmDescribe());
 
     new eks.AccessEntry(this, 'CiNodeAccess', {
       cluster: this.cluster,
@@ -297,118 +310,18 @@ export class CiClusterStack extends cdk.Stack {
 
     const ns = 'karpenter';
     const role = this.irsaRole('KarpenterControllerRole', ns, 'karpenter', 'IRSA role for the Karpenter controller (system nodes only)');
-    const clusterTag = `aws:RequestTag/kubernetes.io/cluster/${CI_CLUSTER_NAME}`;
-    const clusterResTag = `aws:ResourceTag/kubernetes.io/cluster/${CI_CLUSTER_NAME}`;
-    const arn = (svc: string, res: string, acct = this.account) => `arn:${this.partition}:${svc}:${this.region}:${acct}:${res}`;
-    const created = ['fleet/*', 'instance/*', 'volume/*', 'network-interface/*', 'launch-template/*', 'spot-instances-request/*'].map((r) => arn('ec2', r));
-
-    const statements = [
-      new iam.PolicyStatement({
-        sid: 'Read',
-        actions: [
-          'ec2:DescribeAvailabilityZones', 'ec2:DescribeImages', 'ec2:DescribeInstances',
-          'ec2:DescribeInstanceTypeOfferings', 'ec2:DescribeInstanceTypes', 'ec2:DescribeLaunchTemplates',
-          'ec2:DescribeSecurityGroups', 'ec2:DescribeSpotPriceHistory', 'ec2:DescribeSubnets',
-          'ec2:DescribeCapacityReservations', 'ec2:DescribePlacementGroups',
-          'pricing:GetProducts',
-        ],
-        resources: ['*'],
-      }),
-      new iam.PolicyStatement({
-        sid: 'Ssm',
-        actions: ['ssm:GetParameter'],
-        resources: [`arn:${this.partition}:ssm:${this.region}::parameter/aws/service/*`],
-      }),
-      new iam.PolicyStatement({
-        sid: 'Eks',
-        actions: ['eks:DescribeCluster'],
-        resources: [this.cluster.clusterArn],
-      }),
-      new iam.PolicyStatement({
-        sid: 'LaunchShared',
-        actions: ['ec2:RunInstances', 'ec2:CreateFleet'],
-        resources: [
-          `arn:${this.partition}:ec2:${this.region}::image/*`,
-          `arn:${this.partition}:ec2:${this.region}::snapshot/*`,
-          arn('ec2', 'security-group/*'),
-          arn('ec2', 'subnet/*'),
-          arn('ec2', 'capacity-reservation/*'),
-        ],
-      }),
-      new iam.PolicyStatement({
-        sid: 'LaunchOwned',
-        actions: ['ec2:RunInstances', 'ec2:CreateFleet', 'ec2:CreateLaunchTemplate'],
-        resources: created,
-        conditions: {
-          StringEquals: { [clusterTag]: 'owned' },
-          StringLike: { 'aws:RequestTag/karpenter.sh/nodepool': '*' },
-        },
-      }),
-      new iam.PolicyStatement({
-        sid: 'TagOnCreate',
-        actions: ['ec2:CreateTags'],
-        resources: created,
-        conditions: {
-          StringEquals: { [clusterTag]: 'owned', 'ec2:CreateAction': ['RunInstances', 'CreateFleet', 'CreateLaunchTemplate'] },
-          StringLike: { 'aws:RequestTag/karpenter.sh/nodepool': '*' },
-        },
-      }),
-      new iam.PolicyStatement({
-        sid: 'TagOwnedInstance',
-        actions: ['ec2:CreateTags'],
-        resources: [arn('ec2', 'instance/*')],
-        conditions: {
-          StringEquals: { [clusterResTag]: 'owned' },
-          StringLike: { 'aws:ResourceTag/karpenter.sh/nodepool': '*' },
-          'ForAllValues:StringEquals': { 'aws:TagKeys': ['eks:eks-cluster-name', 'karpenter.sh/nodeclaim', 'Name'] },
-        },
-      }),
-      new iam.PolicyStatement({
-        sid: 'DeleteOwned',
-        actions: ['ec2:TerminateInstances', 'ec2:DeleteLaunchTemplate'],
-        resources: [arn('ec2', 'instance/*'), arn('ec2', 'launch-template/*')],
-        conditions: {
-          StringEquals: { [clusterResTag]: 'owned' },
-          StringLike: { 'aws:ResourceTag/karpenter.sh/nodepool': '*' },
-        },
-      }),
-      new iam.PolicyStatement({
-        sid: 'PassNodeRole',
-        actions: ['iam:PassRole'],
-        resources: [this.ciNodeRole.roleArn],
-        conditions: { StringEquals: { 'iam:PassedToService': 'ec2.amazonaws.com' } },
-      }),
-      new iam.PolicyStatement({
-        sid: 'InstanceProfileRead',
-        actions: ['iam:GetInstanceProfile', 'iam:ListInstanceProfiles'],
-        resources: ['*'],
-      }),
-      // Delta item 2: only profiles Karpenter itself created for this
-      // cluster, never prod's node-group profile.
-      new iam.PolicyStatement({
-        sid: 'InstanceProfileCreate',
-        actions: ['iam:CreateInstanceProfile', 'iam:TagInstanceProfile'],
-        resources: [`arn:${this.partition}:iam::${this.account}:instance-profile/*`],
-        conditions: {
-          StringEquals: { [`aws:RequestTag/kubernetes.io/cluster/${CI_CLUSTER_NAME}`]: 'owned', 'aws:RequestTag/topology.kubernetes.io/region': this.region },
-          StringLike: { 'aws:RequestTag/karpenter.k8s.aws/ec2nodeclass': '*' },
-        },
-      }),
-      new iam.PolicyStatement({
-        sid: 'InstanceProfileManageOwned',
-        actions: ['iam:AddRoleToInstanceProfile', 'iam:RemoveRoleFromInstanceProfile', 'iam:DeleteInstanceProfile', 'iam:TagInstanceProfile'],
-        resources: [`arn:${this.partition}:iam::${this.account}:instance-profile/*`],
-        conditions: {
-          StringEquals: { [`aws:ResourceTag/kubernetes.io/cluster/${CI_CLUSTER_NAME}`]: 'owned', 'aws:ResourceTag/topology.kubernetes.io/region': this.region },
-          StringLike: { 'aws:ResourceTag/karpenter.k8s.aws/ec2nodeclass': '*' },
-        },
-      }),
-      new iam.PolicyStatement({
-        sid: 'Interruption',
-        actions: ['sqs:DeleteMessage', 'sqs:GetQueueUrl', 'sqs:ReceiveMessage'],
-        resources: [queue.queueArn],
-      }),
-    ];
+    // Upstream Karpenter v1.16.0 controller policy (getting-started
+    // cloudformation.yaml), verbatim except that `:*:` account wildcards
+    // are pinned to this account. Every mutating statement is tag-scoped
+    // to kubernetes.io/cluster/llmsafespaces-ci=owned (delta item 2).
+    const raw = fs.readFileSync(path.join(__dirname, 'karpenter-controller-policy.json'), 'utf8')
+      .split('${AWS::Partition}').join(this.partition)
+      .split('${AWS::Region}').join(this.region)
+      .split('${AWS::AccountId}').join(this.account)
+      .split('${ClusterName}').join(CI_CLUSTER_NAME)
+      .split('${KarpenterInterruptionQueue.Arn}').join(queue.queueArn)
+      .split('${KarpenterNodeRole.Arn}').join(this.ciNodeRole.roleArn);
+    const statements = (JSON.parse(raw) as any[]).map((x) => iam.PolicyStatement.fromJson(x));
     for (const s of statements) role.addToPolicy(s);
 
     const chart = this.cluster.addHelmChart('Karpenter', {

@@ -27,8 +27,15 @@ export interface CiConfig {
    * list, or runner pods could reach the API through the NAT.
    */
   readonly apiAllowedCidrs: readonly string[];
+  /** Budget alert recipient (only used when budgetEnabled). */
   readonly alertEmail: string;
-  /** Monthly AWS Budget limit in USD. */
+  /**
+   * Create the AWS Budget + email alerts. Default false: owner decision
+   * 2027-01-01 6:44 PM PT ("cost isn't a concern, do not create the
+   * budget"). Opt in with -c llmsafespaces-ci:budgetEnabled=true.
+   */
+  readonly budgetEnabled: boolean;
+  /** Monthly AWS Budget limit in USD (only when budgetEnabled). */
   readonly monthlyBudgetUsd: number;
   readonly vpcCidr: string;
   /** Kubernetes Service CIDR (fixed so NetworkPolicies can exclude it). */
@@ -84,6 +91,9 @@ export function resolveCiConfig(app: cdk.App): CiConfig {
   const budget = Number(str(app, 'monthlyBudgetUsd', '2000'));
   if (!Number.isFinite(budget) || budget <= 0) throw new Error(`${P}monthlyBudgetUsd must be a positive number`);
 
+  const budgetFlag = str(app, 'budgetEnabled', 'false');
+  if (budgetFlag !== 'true' && budgetFlag !== 'false') throw new Error(`${P}budgetEnabled must be true or false`);
+
   const shared = str(app, 'sharedAccount', 'false');
   if (shared !== 'true' && shared !== 'false') throw new Error(`${P}sharedAccount must be true or false`);
 
@@ -93,7 +103,8 @@ export function resolveCiConfig(app: cdk.App): CiConfig {
     sharedAccount: shared === 'true',
     adminRoleArn: str(app, 'adminRoleArn'),
     apiAllowedCidrs,
-    alertEmail: str(app, 'alertEmail'),
+    alertEmail: str(app, 'alertEmail', ''),
+    budgetEnabled: budgetFlag === 'true',
     monthlyBudgetUsd: budget,
     vpcCidr: str(app, 'vpcCidr', '10.60.0.0/16'),
     serviceCidr: str(app, 'serviceCidr', '172.20.0.0/16'),
