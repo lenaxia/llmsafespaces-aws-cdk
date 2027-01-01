@@ -89,6 +89,9 @@ Found while checking the fallback against 572169125554, fixed in code:
    gets the `aws-guardduty-agent` add-on and a `guardduty-data` endpoint
    from CDK; prod gets no agent and no runtime-monitoring cost. Anyone
    turning on automatic agent management later would enroll prod too.
+   The shared detector's ID is passed as context
+   `llmsafespaces-ci:guardDutyDetectorId` (required in this mode) so
+   `CiSecurity` can attach the one CI suppression filter (§10) to it.
 
 **Budget dropped (owner, 2027-01-01 6:44 PM PT):** "cost isn't a concern".
 `CiSecurity` creates no AWS Budget unless `-c llmsafespaces-ci:budgetEnabled=true`.
@@ -291,3 +294,17 @@ From a canary job (`runs-on: llmsafespaces-ci`, dispatch-only workflow):
 - `ubuntu-24.04-arm` jobs (~2 job-min/run) stay on GitHub-hosted (no arm64 pool).
 - Spot interruptions fail the running job; expected rate is low for
   m5/m6/m7 8-vCPU pools across 2 AZs.
+- **GuardDuty suppression (residual risk, owner-approved 2027-01-01).**
+  kind inside the privileged DinD sidecar mounts host paths on every kind
+  job, so `PrivilegeEscalation:Runtime/ContainerMountsHostDirectory` fired
+  on every kind run. `CiSecurity` archives that one finding type, and only
+  when the cluster is `llmsafespaces-ci` AND the namespace is `arc-runners`
+  (GuardDuty filter `llmsafespaces-ci-arc-runners-kind-host-mounts`). The
+  risk it leaves: a job or a compromised dependency that mounts a host
+  directory from a runner pod is no longer alerted on. It still runs inside
+  the pod's DinD, on an ephemeral Spot node with no credentials (req 5), and
+  every other runtime finding from the same pod still alerts (for example
+  new binaries, reverse shells, crypto mining, and IMDS or API access).
+  `DockerSocketAccessed` and `SuspiciousCommand` (kubectl exec into the
+  job's own kind cluster) also fire from job pods at low severity and are
+  deliberately not suppressed. `test/ci.test.ts` pins the criteria exactly.

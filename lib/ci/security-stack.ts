@@ -3,7 +3,7 @@ import * as budgets from 'aws-cdk-lib/aws-budgets';
 import * as guardduty from 'aws-cdk-lib/aws-guardduty';
 import { Construct } from 'constructs';
 
-import { CI_PROJECT_TAG, CiConfig } from './config';
+import { CI_CLUSTER_NAME, CI_PROJECT_TAG, CiConfig } from './config';
 
 export interface CiSecurityStackProps extends cdk.StackProps {
   readonly config: CiConfig;
@@ -17,14 +17,22 @@ export interface CiSecurityStackProps extends cdk.StackProps {
  * detector already exists and there can be only one per account/region);
  * DESIGN §2 lists the manual step. The budget then filters on the
  * `project` cost allocation tag, which must be activated in Billing.
+ *
+ * One GuardDuty suppression filter (owner-approved 2027-01-01), scoped as
+ * narrowly as GuardDuty allows: ContainerMountsHostDirectory findings from
+ * the llmsafespaces-ci cluster's arc-runners namespace only. kind inside the
+ * runner pod's privileged DinD sidecar mounts host paths on every kind job;
+ * that is the design, not an attack. Every other finding type, namespace
+ * and cluster still alerts. DESIGN §10 records the residual risk.
  */
 export class CiSecurityStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: CiSecurityStackProps) {
     super(scope, id, props);
     const cfg = props.config;
 
+    let detectorId = cfg.guardDutyDetectorId;
     if (!cfg.sharedAccount) {
-      new guardduty.CfnDetector(this, 'Detector', {
+      const detector = new guardduty.CfnDetector(this, 'Detector', {
         enable: true,
         findingPublishingFrequency: 'FIFTEEN_MINUTES',
         features: [
@@ -36,7 +44,27 @@ export class CiSecurityStack extends cdk.Stack {
           },
         ],
       });
+      detectorId = detector.attrId;
     }
+
+    new guardduty.CfnFilter(this, 'SuppressArcRunnersKindHostMounts', {
+      detectorId,
+      name: 'llmsafespaces-ci-arc-runners-kind-host-mounts',
+      description:
+        'Archive ContainerMountsHostDirectory from llmsafespaces-ci/arc-runners only: kind in the privileged DinD sidecar mounts host paths by design (docs/ci-runners/DESIGN.md §10).',
+      action: 'ARCHIVE',
+      rank: 1,
+      findingCriteria: {
+        // CloudFormation criterion JSON (passed through as-is): every
+        // condition must match, so the filter only ever covers this one
+        // finding type in this one namespace of this one cluster.
+        criterion: {
+          type: { Eq: ['PrivilegeEscalation:Runtime/ContainerMountsHostDirectory'] },
+          'resource.eksClusterDetails.name': { Eq: [CI_CLUSTER_NAME] },
+          'resource.kubernetesDetails.kubernetesWorkloadDetails.namespace': { Eq: ['arc-runners'] },
+        },
+      },
+    });
 
     if (!cfg.budgetEnabled) return;
     if (!cfg.alertEmail) throw new Error('llmsafespaces-ci:alertEmail is required when budgetEnabled=true');

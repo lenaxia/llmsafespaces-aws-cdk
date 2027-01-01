@@ -48,6 +48,13 @@ export interface CiConfig {
   readonly opsRepoBranch: string;
   /** Karpenter Helm chart version. */
   readonly karpenterVersion: string;
+  /**
+   * The existing GuardDuty detector ID. Required in shared-account mode,
+   * where the detector is not CloudFormation-managed, so CiSecurity can
+   * attach the CI suppression filter to it. Ignored otherwise (the stack's
+   * own detector is used).
+   */
+  readonly guardDutyDetectorId: string;
 }
 
 export const CI_CLUSTER_NAME = 'llmsafespaces-ci';
@@ -97,6 +104,11 @@ export function resolveCiConfig(app: cdk.App): CiConfig {
   const shared = str(app, 'sharedAccount', 'false');
   if (shared !== 'true' && shared !== 'false') throw new Error(`${P}sharedAccount must be true or false`);
 
+  const guardDutyDetectorId = shared === 'true' ? str(app, 'guardDutyDetectorId') : str(app, 'guardDutyDetectorId', '');
+  if (guardDutyDetectorId !== '' && !/^[0-9a-f]{32}$/.test(guardDutyDetectorId)) {
+    throw new Error(`${P}guardDutyDetectorId must be a 32-character lowercase hex GuardDuty detector ID`);
+  }
+
   return {
     account,
     region: str(app, 'region', 'us-west-2'),
@@ -113,5 +125,6 @@ export function resolveCiConfig(app: cdk.App): CiConfig {
     opsRepoUrl: str(app, 'opsRepoUrl', 'https://github.com/lenaxia/llmsafespaces-ops-prod'),
     opsRepoBranch: str(app, 'opsRepoBranch', 'main'),
     karpenterVersion: str(app, 'karpenterVersion', '1.16.0'),
+    guardDutyDetectorId,
   };
 }
