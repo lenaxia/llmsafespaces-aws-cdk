@@ -4,6 +4,7 @@ import * as path from 'path';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 
 import { resolveCiConfig } from '../lib/ci/config';
+import { CI_NEVER_SUPPRESS, CI_SUPPRESSED_FINDING_TYPES } from '../lib/ci/security-stack';
 import { LlmSafeSpacesCiStage } from '../lib/ci/stage';
 
 // Security properties of the CI runner cluster (docs/ci-runners/DESIGN.md §4).
@@ -171,19 +172,12 @@ describe('req 7: monitoring', () => {
 
 describe('req 7: GuardDuty suppression (owner-approved 2027-01-01)', () => {
   const CRITERION = {
-    type: {
-      Eq: [
-        'PrivilegeEscalation:Runtime/ContainerMountsHostDirectory',
-        'PrivilegeEscalation:Runtime/DockerSocketAccessed',
-        'Execution:Runtime/SuspiciousCommand',
-        'Execution:Runtime/NewBinaryExecuted',
-      ],
-    },
+    type: { Eq: ['PrivilegeEscalation:Runtime/ContainerMountsHostDirectory'] },
     'resource.eksClusterDetails.name': { Eq: ['llmsafespaces-ci'] },
     'resource.kubernetesDetails.kubernetesWorkloadDetails.namespace': { Eq: ['arc-runners'] },
   };
   const filters = (tpl: Template) => Object.values(tpl.findResources('AWS::GuardDuty::Filter'));
-  test('exactly one filter: four finding types, one cluster, one namespace, archive', () => {
+  test('exactly one filter: one finding type, one cluster, one namespace, archive', () => {
     for (const tpl of [t.security, synth(SHARED).security]) {
       const f = filters(tpl);
       expect(f).toHaveLength(1);
@@ -198,6 +192,20 @@ describe('req 7: GuardDuty suppression (owner-approved 2027-01-01)', () => {
   test('dedicated account: attached to the stack\'s own detector', () => {
     const f = filters(t.security)[0];
     expect(JSON.stringify(f.Properties.DetectorId)).toMatch(/Fn::GetAtt.*Detector.*Id/);
+  });
+  test('NewBinaryExecuted, DockerSocketAccessed and SuspiciousCommand are never suppressed (owner 2027-01-01 3:02 AM PT)', () => {
+    for (const tpl of [t.security, synth(SHARED).security]) {
+      const json = JSON.stringify(filters(tpl));
+      for (const never of [
+        'Execution:Runtime/NewBinaryExecuted',
+        'PrivilegeEscalation:Runtime/DockerSocketAccessed',
+        'Execution:Runtime/SuspiciousCommand',
+      ]) {
+        expect(json).not.toContain(never);
+      }
+    }
+    expect(CI_SUPPRESSED_FINDING_TYPES).not.toContain('Execution:Runtime/NewBinaryExecuted');
+    for (const never of CI_NEVER_SUPPRESS) expect(CI_SUPPRESSED_FINDING_TYPES).not.toContain(never);
   });
   test('shared account: attached to the existing detector from context', () => {
     expect(filters(synth(SHARED).security)[0].Properties.DetectorId).toBe(SHARED['llmsafespaces-ci:guardDutyDetectorId']);
