@@ -50,8 +50,11 @@ export class CiSecurityStack extends cdk.Stack {
     new guardduty.CfnFilter(this, 'SuppressArcRunnersKindHostMounts', {
       detectorId,
       name: 'llmsafespaces-ci-arc-runners-kind-host-mounts',
+      // GuardDuty allows only alphanumerics, whitespace and - . : _ ( ) { } [ ] /
+      // in a filter description; the '§' in the first version failed
+      // CreateFilter with "description is invalid". Keep it plain ASCII.
       description:
-        'Archive ContainerMountsHostDirectory from llmsafespaces-ci/arc-runners only: kind in the privileged DinD sidecar mounts host paths by design (docs/ci-runners/DESIGN.md §10).',
+        'Archive ContainerMountsHostDirectory from cluster llmsafespaces-ci namespace arc-runners only. kind in the privileged DinD sidecar mounts host paths by design (docs/ci-runners/DESIGN.md section 10).',
       action: 'ARCHIVE',
       rank: 1,
       findingCriteria: {
