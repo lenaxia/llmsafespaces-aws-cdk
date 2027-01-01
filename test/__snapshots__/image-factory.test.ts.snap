@@ -1451,7 +1451,7 @@ exports[`imageFactoryEnabled=false leaves the synth unchanged mvp tier, flag abs
         "Type": "AWS::IAM::Role",
       },
       "ClusterchartFluxEB6B6476": {
-        "DeletionPolicy": "Delete",
+        "DeletionPolicy": "Retain",
         "DependsOn": [
           "AlbControlleralbsaConditionJson4FB5CCC9",
           "AlbControlleralbsamanifestalbsaServiceAccountResourceECD34C8F",
@@ -1486,7 +1486,7 @@ exports[`imageFactoryEnabled=false leaves the synth unchanged mvp tier, flag abs
           "Version": "2.19.0",
         },
         "Type": "Custom::AWSCDK-EKS-HelmChart",
-        "UpdateReplacePolicy": "Delete",
+        "UpdateReplacePolicy": "Retain",
       },
       "ClustermanifestFluxBootstrapCCDF0CD7": {
         "DeletionPolicy": "Delete",
@@ -6310,7 +6310,7 @@ exports[`imageFactoryEnabled=false leaves the synth unchanged prod tier, flag ab
         "Type": "AWS::IAM::Role",
       },
       "ClusterchartFluxEB6B6476": {
-        "DeletionPolicy": "Delete",
+        "DeletionPolicy": "Retain",
         "DependsOn": [
           "AlbControlleralbsaConditionJson4FB5CCC9",
           "AlbControlleralbsamanifestalbsaServiceAccountResourceECD34C8F",
@@ -6345,7 +6345,7 @@ exports[`imageFactoryEnabled=false leaves the synth unchanged prod tier, flag ab
           "Version": "2.19.0",
         },
         "Type": "Custom::AWSCDK-EKS-HelmChart",
-        "UpdateReplacePolicy": "Delete",
+        "UpdateReplacePolicy": "Retain",
       },
       "ClustermanifestFluxBootstrapCCDF0CD7": {
         "DeletionPolicy": "Delete",

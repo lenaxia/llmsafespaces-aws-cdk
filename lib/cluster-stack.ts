@@ -822,6 +822,10 @@ export class ClusterStack extends cdk.Stack {
       namespace: 'flux-system',
       version: '2.19.0',
       createNamespace: false,
+      // Retain: removing this construct must never run `helm uninstall`
+      // (the chart owns Flux's 14 CRDs and 6 controllers; see
+      // docs/runbooks/remove-duplicate-flux-helm.md).
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
       timeout: cdk.Duration.minutes(10),
       values: {
         // HA: 2 replicas per controller so a single node reclaim doesn't
