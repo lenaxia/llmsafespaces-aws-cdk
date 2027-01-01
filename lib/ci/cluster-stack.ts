@@ -23,6 +23,22 @@ export const CI_NODE_MANAGED_POLICIES = [
   'AmazonEC2ContainerRegistryPullOnly',
 ];
 
+/**
+ * Explicit deny on every node role: no pulls from THIS account's ECR repos
+ * except the pull-through prefix (delta item 1: prod's llmsafespaces/*
+ * images live in the same account in fallback mode). Cross-account pulls
+ * (EKS add-on and GuardDuty agent registries) are unaffected.
+ */
+export function ownAccountEcrDeny(stack: cdk.Stack, ptcPrefix: string): iam.PolicyStatement {
+  return new iam.PolicyStatement({
+    sid: 'DenyOwnAccountEcrExceptPullThrough',
+    effect: iam.Effect.DENY,
+    actions: ['ecr:BatchGetImage', 'ecr:GetDownloadUrlForLayer', 'ecr:BatchCheckLayerAvailability', 'ecr:BatchImportUpstreamImage', 'ecr:CreateRepository'],
+    notResources: [`arn:${stack.partition}:ecr:${stack.region}:${stack.account}:repository/${ptcPrefix}/*`],
+    conditions: { StringEquals: { 'aws:ResourceAccount': stack.account } },
+  });
+}
+
 /** ECR pull-through cache prefix for ECR Public (no upstream credentials). */
 export const ECR_PUBLIC_PTC_PREFIX = 'ecr-public';
 
@@ -91,7 +107,7 @@ export class CiClusterStack extends cdk.Stack {
       ],
     });
 
-    const cni = this.installVpcCni();
+    const cni = this.installVpcCni(props.vpc);
     const systemNodes = this.addSystemNodes(cfg);
     systemNodes.node.addDependency(cni);
 
@@ -103,6 +119,8 @@ export class CiClusterStack extends cdk.Stack {
       ecrRepositoryPrefix: ECR_PUBLIC_PTC_PREFIX,
       upstreamRegistryUrl: 'public.ecr.aws',
     });
+
+    if (cfg.sharedAccount) this.installGuardDutyAgent(props.vpc, systemNodes);
 
     const karpenter = this.installKarpenter(cfg, systemNodes);
     this.installFlux(cfg, systemNodes, karpenter);
@@ -137,19 +155,69 @@ export class CiClusterStack extends cdk.Stack {
    * ENI permissions via IRSA, so the node role doesn't carry
    * AmazonEKS_CNI_Policy.
    */
-  private installVpcCni(): eks.CfnAddon {
-    const role = this.irsaRole('VpcCniRole', 'kube-system', 'aws-node', 'IRSA role for the VPC CNI (aws-node)');
-    role.addManagedPolicy(iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonEKS_CNI_Policy'));
-    return new eks.CfnAddon(this, 'VpcCniAddon', {
+  private installVpcCni(vpc: ec2.IVpc): eks.CfnAddon {
+    const role = this.irsaRole('VpcCniRole', 'kube-system', 'aws-node', 'IRSA role for the VPC CNI (aws-node), scoped to the CI VPC');
+    // Same actions as AmazonEKS_CNI_Policy, but every mutating action is
+    // limited to the CI VPC (shared-account fallback, delta item 4): a
+    // stolen aws-node token cannot touch prod ENIs or attach a CI ENI to
+    // a prod instance.
+    const vpcArn = `arn:${this.partition}:ec2:${this.region}:${this.account}:vpc/${vpc.vpcId}`;
+    const inCiVpc = { ArnEquals: { 'ec2:Vpc': vpcArn } };
+    const eni = `arn:${this.partition}:ec2:${this.region}:${this.account}:network-interface/*`;
+    const pol = new iam.Policy(this, 'VpcCniPolicy', {
+      roles: [role],
+      statements: [
+        new iam.PolicyStatement({
+          sid: 'Describe',
+          actions: ['ec2:DescribeInstances', 'ec2:DescribeTags', 'ec2:DescribeNetworkInterfaces', 'ec2:DescribeInstanceTypes', 'ec2:DescribeSubnets'],
+          resources: ['*'],
+        }),
+        new iam.PolicyStatement({
+          sid: 'EniInCiVpc',
+          actions: [
+            'ec2:CreateNetworkInterface', 'ec2:DeleteNetworkInterface', 'ec2:AttachNetworkInterface', 'ec2:DetachNetworkInterface',
+            'ec2:ModifyNetworkInterfaceAttribute', 'ec2:AssignPrivateIpAddresses', 'ec2:UnassignPrivateIpAddresses',
+          ],
+          resources: [
+            eni,
+            `arn:${this.partition}:ec2:${this.region}:${this.account}:subnet/*`,
+            `arn:${this.partition}:ec2:${this.region}:${this.account}:security-group/*`,
+          ],
+          conditions: inCiVpc,
+        }),
+        new iam.PolicyStatement({
+          sid: 'AttachOnlyToCiInstances',
+          actions: ['ec2:AttachNetworkInterface', 'ec2:DetachNetworkInterface'],
+          resources: [`arn:${this.partition}:ec2:${this.region}:${this.account}:instance/*`],
+          conditions: { StringEquals: { 'aws:ResourceTag/eks:cluster-name': CI_CLUSTER_NAME } },
+        }),
+        new iam.PolicyStatement({
+          sid: 'AttachOnlyToCiKarpenterInstances',
+          actions: ['ec2:AttachNetworkInterface', 'ec2:DetachNetworkInterface'],
+          resources: [`arn:${this.partition}:ec2:${this.region}:${this.account}:instance/*`],
+          conditions: { StringEquals: { [`aws:ResourceTag/kubernetes.io/cluster/${CI_CLUSTER_NAME}`]: 'owned' } },
+        }),
+        new iam.PolicyStatement({
+          sid: 'TagCiEnis',
+          actions: ['ec2:CreateTags'],
+          resources: [eni],
+          conditions: inCiVpc,
+        }),
+      ],
+    });
+    const addon = new eks.CfnAddon(this, 'VpcCniAddon', {
       addonName: 'vpc-cni',
       clusterName: this.cluster.clusterName,
       serviceAccountRoleArn: role.roleArn,
       resolveConflicts: 'OVERWRITE',
+      // (policy attached before the add-on starts)
       configurationValues: JSON.stringify({
         enableNetworkPolicy: 'true',
         nodeAgent: { enablePolicyEventLogs: 'true' },
       }),
     });
+    addon.node.addDependency(pol);
+    return addon;
   }
 
   /** Two On-Demand arm64 nodes for controllers, Flux, CoreDNS and caches. No runners. */
@@ -158,6 +226,7 @@ export class CiClusterStack extends cdk.Stack {
       assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
       managedPolicies: CI_NODE_MANAGED_POLICIES.map((p) => iam.ManagedPolicy.fromAwsManagedPolicyName(p)),
     });
+    role.addToPolicy(ownAccountEcrDeny(this, ECR_PUBLIC_PTC_PREFIX));
     const lt = new ec2.LaunchTemplate(this, 'SystemNodeLt', {
       requireImdsv2: true,
       httpPutResponseHopLimit: 1,
@@ -190,6 +259,7 @@ export class CiClusterStack extends cdk.Stack {
       actions: ['ecr:BatchImportUpstreamImage', 'ecr:CreateRepository'],
       resources: [`arn:${this.partition}:ecr:${this.region}:${this.account}:repository/${ECR_PUBLIC_PTC_PREFIX}/*`],
     }));
+    role.addToPolicy(ownAccountEcrDeny(this, ECR_PUBLIC_PTC_PREFIX));
 
     new eks.AccessEntry(this, 'CiNodeAccess', {
       cluster: this.cluster,
@@ -240,7 +310,7 @@ export class CiClusterStack extends cdk.Stack {
           'ec2:DescribeInstanceTypeOfferings', 'ec2:DescribeInstanceTypes', 'ec2:DescribeLaunchTemplates',
           'ec2:DescribeSecurityGroups', 'ec2:DescribeSpotPriceHistory', 'ec2:DescribeSubnets',
           'ec2:DescribeCapacityReservations', 'ec2:DescribePlacementGroups',
-          'iam:ListInstanceProfiles', 'pricing:GetProducts',
+          'pricing:GetProducts',
         ],
         resources: ['*'],
       }),
@@ -309,12 +379,29 @@ export class CiClusterStack extends cdk.Stack {
         conditions: { StringEquals: { 'iam:PassedToService': 'ec2.amazonaws.com' } },
       }),
       new iam.PolicyStatement({
-        sid: 'InstanceProfiles',
-        actions: [
-          'iam:GetInstanceProfile', 'iam:CreateInstanceProfile', 'iam:TagInstanceProfile',
-          'iam:AddRoleToInstanceProfile', 'iam:RemoveRoleFromInstanceProfile', 'iam:DeleteInstanceProfile',
-        ],
+        sid: 'InstanceProfileRead',
+        actions: ['iam:GetInstanceProfile', 'iam:ListInstanceProfiles'],
+        resources: ['*'],
+      }),
+      // Delta item 2: only profiles Karpenter itself created for this
+      // cluster, never prod's node-group profile.
+      new iam.PolicyStatement({
+        sid: 'InstanceProfileCreate',
+        actions: ['iam:CreateInstanceProfile', 'iam:TagInstanceProfile'],
         resources: [`arn:${this.partition}:iam::${this.account}:instance-profile/*`],
+        conditions: {
+          StringEquals: { [`aws:RequestTag/kubernetes.io/cluster/${CI_CLUSTER_NAME}`]: 'owned', 'aws:RequestTag/topology.kubernetes.io/region': this.region },
+          StringLike: { 'aws:RequestTag/karpenter.k8s.aws/ec2nodeclass': '*' },
+        },
+      }),
+      new iam.PolicyStatement({
+        sid: 'InstanceProfileManageOwned',
+        actions: ['iam:AddRoleToInstanceProfile', 'iam:RemoveRoleFromInstanceProfile', 'iam:DeleteInstanceProfile', 'iam:TagInstanceProfile'],
+        resources: [`arn:${this.partition}:iam::${this.account}:instance-profile/*`],
+        conditions: {
+          StringEquals: { [`aws:ResourceTag/kubernetes.io/cluster/${CI_CLUSTER_NAME}`]: 'owned', 'aws:ResourceTag/topology.kubernetes.io/region': this.region },
+          StringLike: { 'aws:ResourceTag/karpenter.k8s.aws/ec2nodeclass': '*' },
+        },
       }),
       new iam.PolicyStatement({
         sid: 'Interruption',
@@ -410,6 +497,41 @@ export class CiClusterStack extends cdk.Stack {
       },
     });
     sync.node.addDependency(vars);
+  }
+
+  /**
+   * Shared-account fallback (delta item 5): the account's detector keeps
+   * EKS_ADDON_MANAGEMENT disabled so the prod cluster gets no agent. The
+   * CI cluster gets the agent add-on and the guardduty-data endpoint
+   * explicitly here. Runner pods cannot reach the endpoint (their
+   * NetworkPolicy blocks 10.0.0.0/8).
+   */
+  private installGuardDutyAgent(vpc: ec2.IVpc, systemNodes: eks.Nodegroup): void {
+    const sg = new ec2.SecurityGroup(this, 'GuardDutyEndpointSg', {
+      vpc,
+      description: 'GuardDuty runtime agent endpoint: 443 from the CI VPC only',
+      allowAllOutbound: false,
+    });
+    sg.addIngressRule(ec2.Peer.ipv4(vpc.vpcCidrBlock), ec2.Port.tcp(443), 'agent to guardduty-data');
+    new ec2.InterfaceVpcEndpoint(this, 'GuardDutyDataEndpoint', {
+      vpc,
+      service: new ec2.InterfaceVpcEndpointService(`com.amazonaws.${this.region}.guardduty-data`, 443),
+      privateDnsEnabled: true,
+      securityGroups: [sg],
+      subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+      open: false,
+    }).addToPolicy(new iam.PolicyStatement({
+      actions: ['*'],
+      principals: [new iam.AnyPrincipal()],
+      resources: ['*'],
+      conditions: { StringEquals: { 'aws:PrincipalAccount': this.account } },
+    }));
+    const addon = new eks.CfnAddon(this, 'GuardDutyAgentAddon', {
+      addonName: 'aws-guardduty-agent',
+      clusterName: this.cluster.clusterName,
+      resolveConflicts: 'OVERWRITE',
+    });
+    addon.node.addDependency(systemNodes);
   }
 
   /**
