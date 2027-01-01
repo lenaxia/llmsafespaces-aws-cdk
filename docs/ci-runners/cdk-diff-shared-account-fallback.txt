@@ -1,0 +1,126 @@
+Stack LlmSafeSpacesCi/CiNetwork (LlmSafeSpacesCi-CiNetwork) (aws://572169125554/us-west-2)
+[+] Parameter CiNetwork/SsmParameterValue:--aws--service--ami-amazon-linux-latest--al2023-ami-kernel-6.1-arm64:C96584B6-F00A-464E-AD19-53AFF4B05118.Parameter SsmParameterValueawsserviceamiamazonlinuxlatestal2023amikernel61arm64C96584B6F00A464EAD1953AFF4B05118Parameter: {"Type":"AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>","Default":"/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-6.1-arm64"}
+[+] Parameter CiNetwork/BootstrapVersion BootstrapVersion: {"Type":"AWS::SSM::Parameter::Value<String>","Default":"/cdk-bootstrap/hnb659fds/version","Description":"Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]"}
+[+] AWS::EC2::VPC LlmSafeSpacesCi/CiNetwork/Vpc Vpc8378EB38
+[+] AWS::EC2::Subnet LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet1/Subnet VpcpublicSubnet1Subnet2BB74ED7
+[+] AWS::EC2::RouteTable LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet1/RouteTable VpcpublicSubnet1RouteTable15C15F8E
+[+] AWS::EC2::SubnetRouteTableAssociation LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet1/RouteTableAssociation VpcpublicSubnet1RouteTableAssociation4E83B6E4
+[+] AWS::EC2::Route LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet1/DefaultRoute VpcpublicSubnet1DefaultRouteB88F9E93
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet1/NatInstance/InstanceRole VpcpublicSubnet1NatInstanceInstanceRoleE2CB6C6C
+[+] AWS::IAM::InstanceProfile LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet1/NatInstance/InstanceProfile VpcpublicSubnet1NatInstanceInstanceProfileBFDE842A
+[+] AWS::EC2::Instance LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet1/NatInstance VpcpublicSubnet1NatInstance6B5DA608
+[+] AWS::EC2::LaunchTemplate LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet1/NatInstance/LaunchTemplate VpcpublicSubnet1NatInstanceLaunchTemplate37339A6E
+[+] AWS::EC2::Subnet LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet2/Subnet VpcpublicSubnet2SubnetE34B022A
+[+] AWS::EC2::RouteTable LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet2/RouteTable VpcpublicSubnet2RouteTableC5A6DF77
+[+] AWS::EC2::SubnetRouteTableAssociation LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet2/RouteTableAssociation VpcpublicSubnet2RouteTableAssociationCCE257FF
+[+] AWS::EC2::Route LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet2/DefaultRoute VpcpublicSubnet2DefaultRoute732F0BEB
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet2/NatInstance/InstanceRole VpcpublicSubnet2NatInstanceInstanceRole4FE7A145
+[+] AWS::IAM::InstanceProfile LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet2/NatInstance/InstanceProfile VpcpublicSubnet2NatInstanceInstanceProfile36141E57
+[+] AWS::EC2::Instance LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet2/NatInstance VpcpublicSubnet2NatInstance78C02DAA
+[+] AWS::EC2::LaunchTemplate LlmSafeSpacesCi/CiNetwork/Vpc/publicSubnet2/NatInstance/LaunchTemplate VpcpublicSubnet2NatInstanceLaunchTemplateA0C3026C
+[+] AWS::EC2::Subnet LlmSafeSpacesCi/CiNetwork/Vpc/privateSubnet1/Subnet VpcprivateSubnet1SubnetCEAD3716
+[+] AWS::EC2::RouteTable LlmSafeSpacesCi/CiNetwork/Vpc/privateSubnet1/RouteTable VpcprivateSubnet1RouteTable1979EACB
+[+] AWS::EC2::SubnetRouteTableAssociation LlmSafeSpacesCi/CiNetwork/Vpc/privateSubnet1/RouteTableAssociation VpcprivateSubnet1RouteTableAssociationEEBD93CE
+[+] AWS::EC2::Route LlmSafeSpacesCi/CiNetwork/Vpc/privateSubnet1/DefaultRoute VpcprivateSubnet1DefaultRouteB506891A
+[+] AWS::EC2::Subnet LlmSafeSpacesCi/CiNetwork/Vpc/privateSubnet2/Subnet VpcprivateSubnet2Subnet2DE7549C
+[+] AWS::EC2::RouteTable LlmSafeSpacesCi/CiNetwork/Vpc/privateSubnet2/RouteTable VpcprivateSubnet2RouteTable4D0FFC8C
+[+] AWS::EC2::SubnetRouteTableAssociation LlmSafeSpacesCi/CiNetwork/Vpc/privateSubnet2/RouteTableAssociation VpcprivateSubnet2RouteTableAssociationB691E645
+[+] AWS::EC2::Route LlmSafeSpacesCi/CiNetwork/Vpc/privateSubnet2/DefaultRoute VpcprivateSubnet2DefaultRouteBAC3C1C3
+[+] AWS::EC2::InternetGateway LlmSafeSpacesCi/CiNetwork/Vpc/IGW VpcIGWD7BA715C
+[+] AWS::EC2::VPCGatewayAttachment LlmSafeSpacesCi/CiNetwork/Vpc/VPCGW VpcVPCGWBF912B6E
+[+] AWS::EC2::SecurityGroup LlmSafeSpacesCi/CiNetwork/Vpc/NatSecurityGroup VpcNatSecurityGroup8DA26EDC
+[+] AWS::EC2::VPCEndpoint LlmSafeSpacesCi/CiNetwork/Vpc/S3 VpcS3A5408339
+[+] Custom::VpcRestrictDefaultSG LlmSafeSpacesCi/CiNetwork/Vpc/RestrictDefaultSecurityGroupCustomResource VpcRestrictDefaultSecurityGroupCustomResourceC73DA2BE
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiNetwork/Custom::VpcRestrictDefaultSGCustomResourceProvider/Role CustomVpcRestrictDefaultSGCustomResourceProviderRole26592FE0
+[+] AWS::Lambda::Function LlmSafeSpacesCi/CiNetwork/Custom::VpcRestrictDefaultSGCustomResourceProvider/Handler CustomVpcRestrictDefaultSGCustomResourceProviderHandlerDC833E5E
+[+] Output CiNetwork/Exports/Output{"Ref":"Vpc8378EB38"} ExportsOutputRefVpc8378EB38272D6E3A: {"Value":{"Ref":"Vpc8378EB38"},"Export":{"Name":"LlmSafeSpacesCi-CiNetwork:ExportsOutputRefVpc8378EB38272D6E3A"}}
+[+] Output CiNetwork/Exports/Output{"Ref":"VpcprivateSubnet1SubnetCEAD3716"} ExportsOutputRefVpcprivateSubnet1SubnetCEAD37168693D373: {"Value":{"Ref":"VpcprivateSubnet1SubnetCEAD3716"},"Export":{"Name":"LlmSafeSpacesCi-CiNetwork:ExportsOutputRefVpcprivateSubnet1SubnetCEAD37168693D373"}}
+[+] Output CiNetwork/Exports/Output{"Ref":"VpcprivateSubnet2Subnet2DE7549C"} ExportsOutputRefVpcprivateSubnet2Subnet2DE7549CDF5ACE3D: {"Value":{"Ref":"VpcprivateSubnet2Subnet2DE7549C"},"Export":{"Name":"LlmSafeSpacesCi-CiNetwork:ExportsOutputRefVpcprivateSubnet2Subnet2DE7549CDF5ACE3D"}}
+Stack LlmSafeSpacesCi/CiCluster (LlmSafeSpacesCi-CiCluster) (aws://572169125554/us-west-2)
+[+] Parameter CiCluster/BootstrapVersion BootstrapVersion: {"Type":"AWS::SSM::Parameter::Value<String>","Default":"/cdk-bootstrap/hnb659fds/version","Description":"Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]"}
+[+] Condition CiCluster/Cluster/HasEcrPublic ClusterHasEcrPublic8EE1114E: {"Fn::Equals":[{"Ref":"AWS::Partition"},"aws"]}
+[+] AWS::Logs::LogGroup LlmSafeSpacesCi/CiCluster/ControlPlaneLogs ControlPlaneLogs95F30E24
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/MastersRole MastersRole0257C11B
+[+] AWS::Lambda::LayerVersion LlmSafeSpacesCi/CiCluster/KubectlLayer KubectlLayer600207B5
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/Cluster/KubectlHandlerRole ClusterKubectlHandlerRole94549F93
+[+] AWS::IAM::Policy LlmSafeSpacesCi/CiCluster/Cluster/KubectlHandlerRole/DefaultPolicy ClusterKubectlHandlerRoleDefaultPolicyE44083DD
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/Cluster/Role ClusterRoleFA261979
+[+] AWS::EC2::SecurityGroup LlmSafeSpacesCi/CiCluster/Cluster/ControlPlaneSecurityGroup ClusterControlPlaneSecurityGroupD274242C
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/Cluster/Resource/CreationRole ClusterCreationRole360249B6
+[+] AWS::IAM::Policy LlmSafeSpacesCi/CiCluster/Cluster/Resource/CreationRole/DefaultPolicy ClusterCreationRoleDefaultPolicyE8BDFC7B
+[+] Custom::AWSCDK-EKS-Cluster LlmSafeSpacesCi/CiCluster/Cluster/Resource/Resource Cluster9EE0221C
+[+] AWS::SSM::Parameter LlmSafeSpacesCi/CiCluster/Cluster/KubectlReadyBarrier ClusterKubectlReadyBarrier200052AF
+[+] AWS::EC2::SecurityGroupIngress LlmSafeSpacesCi/CiCluster/Cluster/ClusterSecurityGroup/from LlmSafeSpacesCiCiClusterCiNodeSgD748DBA7:ALL TRAFFIC ClusterClusterSecurityGroupfromLlmSafeSpacesCiCiClusterCiNodeSgD748DBA7ALLTRAFFIC50E88108
+[+] AWS::EKS::AccessEntry LlmSafeSpacesCi/CiCluster/Cluster/mastersRoleAccess ClustermastersRoleAccess698EBA51
+[+] Custom::AWSCDKOpenIdConnectProvider LlmSafeSpacesCi/CiCluster/Cluster/OpenIdConnectProvider/Resource ClusterOpenIdConnectProviderE7EB0530
+[+] AWS::EKS::Nodegroup LlmSafeSpacesCi/CiCluster/Cluster/NodegroupSystemNodes ClusterNodegroupSystemNodes9C3907F1
+[+] Custom::AWSCDK-EKS-HelmChart LlmSafeSpacesCi/CiCluster/Cluster/chart-Karpenter/Resource ClusterchartKarpenterAE9676E9
+[+] Custom::AWSCDK-EKS-HelmChart LlmSafeSpacesCi/CiCluster/Cluster/chart-Flux/Resource ClusterchartFluxEB6B6476
+[+] Custom::AWSCDK-EKS-KubernetesResource LlmSafeSpacesCi/CiCluster/Cluster/manifest-CiClusterVars/Resource ClustermanifestCiClusterVars8F971C4A
+[+] Custom::AWSCDK-EKS-KubernetesResource LlmSafeSpacesCi/CiCluster/Cluster/manifest-FluxSync/Resource ClustermanifestFluxSync63BC263A
+[+] AWS::CloudFormation::Stack LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider.NestedStack/@aws-cdk--aws-eks.ClusterResourceProvider.NestedStackResource awscdkawseksClusterResourceProviderNestedStackawscdkawseksClusterResourceProviderNestedStackResource9827C454
+[+] AWS::CloudFormation::Stack LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.KubectlProvider.NestedStack/@aws-cdk--aws-eks.KubectlProvider.NestedStackResource awscdkawseksKubectlProviderNestedStackawscdkawseksKubectlProviderNestedStackResourceA7AEBA6B
+[+] AWS::EKS::AccessEntry LlmSafeSpacesCi/CiCluster/AdminAccess AdminAccess0DFEF7A4
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/Custom::AWSCDKOpenIdConnectProviderCustomResourceProvider/Role CustomAWSCDKOpenIdConnectProviderCustomResourceProviderRole517FED65
+[+] AWS::Lambda::Function LlmSafeSpacesCi/CiCluster/Custom::AWSCDKOpenIdConnectProviderCustomResourceProvider/Handler CustomAWSCDKOpenIdConnectProviderCustomResourceProviderHandlerF2C543E0
+[+] Custom::AWSCDKCfnJson LlmSafeSpacesCi/CiCluster/VpcCniRoleCond/Resource VpcCniRoleCond53D19BD6
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/AWSCDKCfnUtilsProviderCustomResourceProvider/Role AWSCDKCfnUtilsProviderCustomResourceProviderRoleFE0EE867
+[+] AWS::Lambda::Function LlmSafeSpacesCi/CiCluster/AWSCDKCfnUtilsProviderCustomResourceProvider/Handler AWSCDKCfnUtilsProviderCustomResourceProviderHandlerCF82AA57
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/VpcCniRole VpcCniRole4394D258
+[+] AWS::EKS::Addon LlmSafeSpacesCi/CiCluster/VpcCniAddon VpcCniAddon
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/SystemNodeRole SystemNodeRole61C4406F
+[+] AWS::EC2::LaunchTemplate LlmSafeSpacesCi/CiCluster/SystemNodeLt SystemNodeLt95D7E928
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/CiNodeRole CiNodeRole5571454B
+[+] AWS::IAM::Policy LlmSafeSpacesCi/CiCluster/CiNodeRole/DefaultPolicy CiNodeRoleDefaultPolicy4946E0EE
+[+] AWS::EKS::AccessEntry LlmSafeSpacesCi/CiCluster/CiNodeAccess CiNodeAccessB0426961
+[+] AWS::EC2::SecurityGroup LlmSafeSpacesCi/CiCluster/CiNodeSg CiNodeSgB18F74B0
+[+] AWS::EC2::SecurityGroupIngress LlmSafeSpacesCi/CiCluster/CiNodeSg/from LlmSafeSpacesCiCiClusterCiNodeSgD748DBA7:ALL TRAFFIC CiNodeSgfromLlmSafeSpacesCiCiClusterCiNodeSgD748DBA7ALLTRAFFIC8D024E5B
+[+] AWS::EC2::SecurityGroupIngress LlmSafeSpacesCi/CiCluster/CiNodeSg/from LlmSafeSpacesCiCiClusterClusterSecurityGroupBD05A81E:ALL TRAFFIC CiNodeSgfromLlmSafeSpacesCiCiClusterClusterSecurityGroupBD05A81EALLTRAFFIC02137E9E
+[+] AWS::ECR::PullThroughCacheRule LlmSafeSpacesCi/CiCluster/EcrPublicPullThrough EcrPublicPullThrough
+[+] AWS::SQS::Queue LlmSafeSpacesCi/CiCluster/KarpenterInterruptionQueue KarpenterInterruptionQueue89CE5952
+[+] AWS::SQS::QueuePolicy LlmSafeSpacesCi/CiCluster/KarpenterInterruptionQueue/Policy KarpenterInterruptionQueuePolicy7811CC26
+[+] AWS::Events::Rule LlmSafeSpacesCi/CiCluster/KarpenterSpotInterruptionRule KarpenterSpotInterruptionRule61CDAA09
+[+] AWS::Events::Rule LlmSafeSpacesCi/CiCluster/KarpenterRebalanceRule KarpenterRebalanceRule50DD72C6
+[+] AWS::Events::Rule LlmSafeSpacesCi/CiCluster/KarpenterStateChangeRule KarpenterStateChangeRuleFD87ECC6
+[+] AWS::Events::Rule LlmSafeSpacesCi/CiCluster/KarpenterScheduledChangeRule KarpenterScheduledChangeRuleCAB31206
+[+] Custom::AWSCDKCfnJson LlmSafeSpacesCi/CiCluster/KarpenterControllerRoleCond/Resource KarpenterControllerRoleCond193DE2D8
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/KarpenterControllerRole KarpenterControllerRole0546BD54
+[+] AWS::IAM::Policy LlmSafeSpacesCi/CiCluster/KarpenterControllerRole/DefaultPolicy KarpenterControllerRoleDefaultPolicy21412977
+[+] Output CiCluster/Cluster/ConfigCommand ClusterConfigCommand43AAE40F: {"Value":{"Fn::Join":["",["aws eks update-kubeconfig --name ",{"Ref":"Cluster9EE0221C"}," --region us-west-2 --role-arn ",{"Fn::GetAtt":["MastersRole0257C11B","Arn"]}]]}}
+[+] Output CiCluster/Cluster/GetTokenCommand ClusterGetTokenCommand06AE992E: {"Value":{"Fn::Join":["",["aws eks get-token --cluster-name ",{"Ref":"Cluster9EE0221C"}," --region us-west-2 --role-arn ",{"Fn::GetAtt":["MastersRole0257C11B","Arn"]}]]}}
+[+] Output CiCluster/ClusterName ClusterName: {"Value":{"Ref":"Cluster9EE0221C"}}
+[+] Output CiCluster/UpdateKubeconfig UpdateKubeconfig: {"Value":"aws eks update-kubeconfig --region us-west-2 --name llmsafespaces-ci --role-arn arn:aws:iam::572169125554:role/Admin"}
+Stack awscdkawseksClusterResourceProviderNestedStackawscdkawseksClusterResourceProviderNestedStackResource9827C454
+[+] AWS::Lambda::LayerVersion LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/NodeProxyAgentLayer NodeProxyAgentLayer924C1971
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/OnEventHandler/ServiceRole OnEventHandlerServiceRole15A26729
+[+] AWS::Lambda::Function LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/OnEventHandler OnEventHandler42BEBAE0
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/IsCompleteHandler/ServiceRole IsCompleteHandlerServiceRole5810CC58
+[+] AWS::Lambda::Function LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/IsCompleteHandler IsCompleteHandler7073F4DA
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/Provider/framework-onEvent/ServiceRole ProviderframeworkonEventServiceRole9FF04296
+[+] AWS::IAM::Policy LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/Provider/framework-onEvent/ServiceRole/DefaultPolicy ProviderframeworkonEventServiceRoleDefaultPolicy48CD2133
+[+] AWS::Lambda::Function LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/Provider/framework-onEvent ProviderframeworkonEvent83C1D0A7
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/Provider/framework-isComplete/ServiceRole ProviderframeworkisCompleteServiceRoleB1087139
+[+] AWS::IAM::Policy LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/Provider/framework-isComplete/ServiceRole/DefaultPolicy ProviderframeworkisCompleteServiceRoleDefaultPolicy2E7140AC
+[+] AWS::Lambda::Function LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/Provider/framework-isComplete ProviderframeworkisComplete26D7B0CB
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/Provider/framework-onTimeout/ServiceRole ProviderframeworkonTimeoutServiceRole28643D26
+[+] AWS::IAM::Policy LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/Provider/framework-onTimeout/ServiceRole/DefaultPolicy ProviderframeworkonTimeoutServiceRoleDefaultPolicy2688969F
+[+] AWS::Lambda::Function LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/Provider/framework-onTimeout ProviderframeworkonTimeout0B47CA38
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/Provider/waiter-state-machine/Role ProviderwaiterstatemachineRole0C7159F9
+[+] AWS::IAM::Policy LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/Provider/waiter-state-machine/Role/DefaultPolicy ProviderwaiterstatemachineRoleDefaultPolicyD3C3DA1A
+[+] AWS::StepFunctions::StateMachine LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.ClusterResourceProvider/Provider/waiter-state-machine Providerwaiterstatemachine5D4A9DF0
+[+] Output LlmSafeSpacesCiCiClusterawscdkawseksClusterResourceProviderOnEventHandlerServiceRoleF7846090Arn: {"Value":{"Fn::GetAtt":["OnEventHandlerServiceRole15A26729","Arn"]}}
+[+] Output LlmSafeSpacesCiCiClusterawscdkawseksClusterResourceProviderIsCompleteHandlerServiceRole2F2594C8Arn: {"Value":{"Fn::GetAtt":["IsCompleteHandlerServiceRole5810CC58","Arn"]}}
+[+] Output LlmSafeSpacesCiCiClusterawscdkawseksClusterResourceProviderframeworkonEventDC7F10D2Arn: {"Value":{"Fn::GetAtt":["ProviderframeworkonEvent83C1D0A7","Arn"]}}
+Stack awscdkawseksKubectlProviderNestedStackawscdkawseksKubectlProviderNestedStackResourceA7AEBA6B
+[+] Parameter referencetoLlmSafeSpacesCiCiClusterKubectlLayer478A4551Ref: {"Type":"String"}
+[+] Parameter referencetoLlmSafeSpacesCiCiClusterKubectlHandlerRole78DA48D0Arn: {"Type":"String"}
+[+] Parameter referencetoLlmSafeSpacesCiCiCluster064FDCD8ClusterSecurityGroupId: {"Type":"String"}
+[+] AWS::Lambda::Function LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.KubectlProvider/Handler Handler886CB40B
+[+] AWS::Lambda::LayerVersion LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.KubectlProvider/AwsCliLayer AwsCliLayerF44AAF94
+[+] AWS::IAM::Role LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.KubectlProvider/Provider/framework-onEvent/ServiceRole ProviderframeworkonEventServiceRole9FF04296
+[+] AWS::IAM::Policy LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.KubectlProvider/Provider/framework-onEvent/ServiceRole/DefaultPolicy ProviderframeworkonEventServiceRoleDefaultPolicy48CD2133
+[+] AWS::Lambda::Function LlmSafeSpacesCi/CiCluster/@aws-cdk--aws-eks.KubectlProvider/Provider/framework-onEvent ProviderframeworkonEvent83C1D0A7
+[+] Output LlmSafeSpacesCiCiClusterawscdkawseksKubectlProviderframeworkonEventC1ABBBE6Arn: {"Value":{"Fn::GetAtt":["ProviderframeworkonEvent83C1D0A7","Arn"]}}
+Stack LlmSafeSpacesCi/CiSecurity (LlmSafeSpacesCi-CiSecurity) (aws://572169125554/us-west-2)
+[+] Parameter CiSecurity/BootstrapVersion BootstrapVersion: {"Type":"AWS::SSM::Parameter::Value<String>","Default":"/cdk-bootstrap/hnb659fds/version","Description":"Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]"}
+[+] AWS::Budgets::Budget LlmSafeSpacesCi/CiSecurity/MonthlyBudget MonthlyBudget

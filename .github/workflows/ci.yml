@@ -44,6 +44,14 @@ jobs:
             -c llmsafespaces:alertEmail=ci@example.com \
             -c llmsafespaces:tier=prod
 
+      - name: cdk synth (CI runner cluster, separate app bin/ci.ts)
+        run: |
+          npx cdk --app 'npx ts-node --prefer-ts-exts bin/ci.ts' synth --quiet \
+            -c llmsafespaces-ci:account=123456789012 \
+            -c llmsafespaces-ci:adminRoleArn=arn:aws:iam::123456789012:role/Admin \
+            -c llmsafespaces-ci:apiAllowedCidrs=203.0.113.7/32 \
+            -c llmsafespaces-ci:alertEmail=ci@example.com
+
       - name: cdk synth (image factory enabled)
         run: |
           npx cdk synth --quiet \
