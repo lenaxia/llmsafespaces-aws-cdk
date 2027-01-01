@@ -183,6 +183,9 @@ describe('req 7: GuardDuty suppression (owner-approved 2027-01-01)', () => {
       expect(f[0].Properties.Action).toBe('ARCHIVE');
       // Exact match: no extra criterion, no second value in any Eq list.
       expect(f[0].Properties.FindingCriteria).toEqual({ Criterion: CRITERION });
+      // GuardDuty's description character set (a '§' failed the first
+      // deploy with "description is invalid").
+      expect(f[0].Properties.Description).toMatch(/^[A-Za-z0-9\s\-.:_(){}[\]/]{1,512}$/);
     }
   });
   test('dedicated account: attached to the stack\'s own detector', () => {
