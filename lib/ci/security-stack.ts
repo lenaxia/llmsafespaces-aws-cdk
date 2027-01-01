@@ -18,13 +18,29 @@ export interface CiSecurityStackProps extends cdk.StackProps {
  * DESIGN §2 lists the manual step. The budget then filters on the
  * `project` cost allocation tag, which must be activated in Billing.
  *
- * One GuardDuty suppression filter (owner-approved 2027-01-01), scoped as
- * narrowly as GuardDuty allows: ContainerMountsHostDirectory findings from
- * the llmsafespaces-ci cluster's arc-runners namespace only. kind inside the
- * runner pod's privileged DinD sidecar mounts host paths on every kind job;
- * that is the design, not an attack. Every other finding type, namespace
- * and cluster still alerts. DESIGN §10 records the residual risk.
+ * One GuardDuty suppression filter (owner-approved 2027-01-01), limited to
+ * the llmsafespaces-ci cluster's arc-runners namespace and to the four
+ * runtime finding types that ordinary CI jobs raise there by design
+ * (CI_SUPPRESSED_FINDING_TYPES). Every other finding type, namespace and
+ * cluster still alerts. DESIGN §10 records the residual risk.
  */
+/**
+ * Runtime findings every CI job raises in arc-runners by design, each seen
+ * on the first self-hosted runs (2026-12-31 / 2027-01-01):
+ * - ContainerMountsHostDirectory: kind in the privileged DinD sidecar
+ *   mounts host paths on every kind job.
+ * - DockerSocketAccessed: the runner talks to its DinD sidecar's socket.
+ * - SuspiciousCommand: `kubectl exec` into the job's own kind cluster.
+ * - NewBinaryExecuted: jobs download and run tools (kind, helm, opencode,
+ *   go-built test binaries).
+ */
+export const CI_SUPPRESSED_FINDING_TYPES = [
+  'PrivilegeEscalation:Runtime/ContainerMountsHostDirectory',
+  'PrivilegeEscalation:Runtime/DockerSocketAccessed',
+  'Execution:Runtime/SuspiciousCommand',
+  'Execution:Runtime/NewBinaryExecuted',
+];
+
 export class CiSecurityStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: CiSecurityStackProps) {
     super(scope, id, props);
@@ -47,22 +63,22 @@ export class CiSecurityStack extends cdk.Stack {
       detectorId = detector.attrId;
     }
 
-    new guardduty.CfnFilter(this, 'SuppressArcRunnersKindHostMounts', {
+    new guardduty.CfnFilter(this, 'SuppressArcRunnersJobRuntime', {
       detectorId,
-      name: 'llmsafespaces-ci-arc-runners-kind-host-mounts',
+      name: 'llmsafespaces-ci-arc-runners-job-runtime',
       // GuardDuty allows only alphanumerics, whitespace and - . : _ ( ) { } [ ] /
       // in a filter description; the '§' in the first version failed
       // CreateFilter with "description is invalid". Keep it plain ASCII.
       description:
-        'Archive ContainerMountsHostDirectory from cluster llmsafespaces-ci namespace arc-runners only. kind in the privileged DinD sidecar mounts host paths by design (docs/ci-runners/DESIGN.md section 10).',
+        'Archive four runtime finding types from cluster llmsafespaces-ci namespace arc-runners only: kind host mounts and DinD socket access and kubectl exec into the job kind cluster and newly downloaded job binaries are expected CI behaviour (docs/ci-runners/DESIGN.md section 10).',
       action: 'ARCHIVE',
       rank: 1,
       findingCriteria: {
         // CloudFormation criterion JSON (passed through as-is): every
-        // condition must match, so the filter only ever covers this one
-        // finding type in this one namespace of this one cluster.
+        // condition must match, so the filter only ever covers these four
+        // finding types in this one namespace of this one cluster.
         criterion: {
-          type: { Eq: ['PrivilegeEscalation:Runtime/ContainerMountsHostDirectory'] },
+          type: { Eq: [...CI_SUPPRESSED_FINDING_TYPES] },
           'resource.eksClusterDetails.name': { Eq: [CI_CLUSTER_NAME] },
           'resource.kubernetesDetails.kubernetesWorkloadDetails.namespace': { Eq: ['arc-runners'] },
         },
