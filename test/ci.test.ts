@@ -141,8 +141,11 @@ describe('req 7: monitoring', () => {
       ]),
     });
   });
-  test('budget with actual + forecast alerts', () => {
-    t.security.hasResourceProperties('AWS::Budgets::Budget', {
+  test('no budget by default (owner decision 2027-01-01)', () => {
+    t.security.resourceCountIs('AWS::Budgets::Budget', 0);
+  });
+  test('budget with actual + forecast alerts when opted in', () => {
+    synth({ 'llmsafespaces-ci:budgetEnabled': 'true' }).security.hasResourceProperties('AWS::Budgets::Budget', {
       Budget: { BudgetLimit: { Amount: 2000, Unit: 'USD' }, TimeUnit: 'MONTHLY' },
       NotificationsWithSubscribers: Match.arrayWith([
         Match.objectLike({ Notification: Match.objectLike({ NotificationType: 'FORECASTED' }) }),
@@ -150,7 +153,7 @@ describe('req 7: monitoring', () => {
     });
   });
   test('shared-account fallback: no second detector, budget filtered by tag', () => {
-    const s = synth({ 'llmsafespaces-ci:sharedAccount': 'true' });
+    const s = synth({ 'llmsafespaces-ci:sharedAccount': 'true', 'llmsafespaces-ci:budgetEnabled': 'true' });
     s.security.resourceCountIs('AWS::GuardDuty::Detector', 0);
     s.cluster.hasResourceProperties('AWS::EKS::Addon', { AddonName: 'aws-guardduty-agent' });
     s.cluster.hasResourceProperties('AWS::EC2::VPCEndpoint', { ServiceName: 'com.amazonaws.us-west-2.guardduty-data', PrivateDnsEnabled: true });

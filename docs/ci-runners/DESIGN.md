@@ -90,6 +90,10 @@ Found while checking the fallback against 572169125554, fixed in code:
    from CDK; prod gets no agent and no runtime-monitoring cost. Anyone
    turning on automatic agent management later would enroll prod too.
 
+**Budget dropped (owner, 2027-01-01 6:44 PM PT):** "cost isn't a concern".
+`CiSecurity` creates no AWS Budget unless `-c llmsafespaces-ci:budgetEnabled=true`.
+The `project` cost-allocation tag stays active for reporting.
+
 ## 3. Architecture
 
 ```

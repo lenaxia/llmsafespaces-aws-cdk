@@ -38,6 +38,9 @@ export class CiSecurityStack extends cdk.Stack {
       });
     }
 
+    if (!cfg.budgetEnabled) return;
+    if (!cfg.alertEmail) throw new Error('llmsafespaces-ci:alertEmail is required when budgetEnabled=true');
+
     const notify = (type: 'ACTUAL' | 'FORECASTED', threshold: number) => ({
       notification: {
         notificationType: type,
