@@ -68,6 +68,28 @@ shared detector with agent management **off** and the agent add-on
 installed only on the CI cluster. The CDK supports both via the
 `ciAccount` / `ciSharedAccount` context keys.
 
+### Shared-account fallback: extra controls (owner chose this on 2027-01-01)
+
+Found while checking the fallback against 572169125554, fixed in code:
+
+1. **Own-account ECR:** every node role has an explicit Deny on pulls from
+   this account's repos except `ecr-public/*`, so prod's `llmsafespaces/ws`
+   and `llmsafespaces/base` can't be pulled from a CI node.
+2. **Karpenter instance profiles:** create/tag/add/remove/delete are
+   tag-scoped to `kubernetes.io/cluster/llmsafespaces-ci=owned`, so prod's
+   node-group profile can't be touched.
+3. **Budget:** the fallback budget filters on tag `project`; the key must
+   be an active cost-allocation tag (it wasn't). Activated out of band.
+4. **VPC CNI:** custom policy, mutating ENI actions conditioned on
+   `ec2:Vpc = <CI VPC>`; attach/detach only on instances tagged for this
+   cluster. `AmazonEKS_CNI_Policy` is not used.
+5. **GuardDuty:** the shared detector gets `RUNTIME_MONITORING=ENABLED`
+   with `EKS_ADDON_MANAGEMENT` (and EC2/ECS agent management) **disabled**,
+   out of band (detector is not CloudFormation-managed). The CI cluster
+   gets the `aws-guardduty-agent` add-on and a `guardduty-data` endpoint
+   from CDK; prod gets no agent and no runtime-monitoring cost. Anyone
+   turning on automatic agent management later would enroll prod too.
+
 ## 3. Architecture
 
 ```

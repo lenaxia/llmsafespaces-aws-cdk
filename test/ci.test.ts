@@ -61,12 +61,41 @@ describe('req 5: no credentials reachable from runners', () => {
       expect(r.Properties.ManagedPolicyArns.length).toBe(2);
     }
   });
+  test('every node role denies own-account ECR pulls outside the pull-through prefix', () => {
+    const pols = t.cluster.findResources('AWS::IAM::Policy');
+    for (const prefix of ['CiNodeRole', 'SystemNodeRole']) {
+      const pol = Object.entries(pols).find(([k]) => k.startsWith(prefix));
+      expect(pol).toBeDefined();
+      const deny = pol![1].Properties.PolicyDocument.Statement.find((x: any) => x.Effect === 'Deny');
+      expect(deny.Action).toContain('ecr:BatchGetImage');
+      expect(JSON.stringify(deny.NotResource)).toContain('repository/ecr-public/*');
+      expect(deny.Condition.StringEquals['aws:ResourceAccount']).toBeDefined();
+    }
+  });
+  test('VPC CNI policy is scoped to the CI VPC (no AmazonEKS_CNI_Policy)', () => {
+    expect(JSON.stringify(t.cluster.toJSON())).not.toContain('AmazonEKS_CNI_Policy');
+    const pol = Object.entries(t.cluster.findResources('AWS::IAM::Policy')).find(([k]) => k.startsWith('VpcCniPolicy'));
+    const st = pol![1].Properties.PolicyDocument.Statement;
+    const mut = st.find((x: any) => x.Sid === 'EniInCiVpc');
+    expect(mut.Condition.ArnEquals['ec2:Vpc']).toBeDefined();
+    for (const x of st) {
+      if (x.Sid === 'Describe') continue;
+      expect(x.Condition).toBeDefined();
+    }
+  });
+  test('Karpenter instance-profile mutations are tag-scoped to this cluster', () => {
+    const pol = Object.entries(t.cluster.findResources('AWS::IAM::Policy')).find(([k]) => k.startsWith('KarpenterControllerRole'));
+    const st = pol![1].Properties.PolicyDocument.Statement;
+    const mut = st.filter((x: any) => JSON.stringify(x.Action).match(/RemoveRoleFromInstanceProfile|DeleteInstanceProfile|AddRoleToInstanceProfile|CreateInstanceProfile/));
+    expect(mut.length).toBeGreaterThan(0);
+    for (const x of mut) expect(JSON.stringify(x.Condition)).toContain('kubernetes.io/cluster/llmsafespaces-ci');
+  });
   test('CI node inline policy is limited to ECR pull-through import', () => {
     const pols = t.cluster.findResources('AWS::IAM::Policy');
     const nodePol = Object.entries(pols).find(([k]) => k.startsWith('CiNodeRole'));
     expect(nodePol).toBeDefined();
-    const actions = JSON.stringify(nodePol![1].Properties.PolicyDocument.Statement.map((s: any) => s.Action));
-    expect(actions).toBe(JSON.stringify([['ecr:BatchImportUpstreamImage', 'ecr:CreateRepository']]));
+    const allow = nodePol![1].Properties.PolicyDocument.Statement.filter((s: any) => s.Effect === 'Allow').map((s: any) => s.Action);
+    expect(JSON.stringify(allow)).toBe(JSON.stringify([['ecr:BatchImportUpstreamImage', 'ecr:CreateRepository']]));
   });
   test('system nodes: IMDSv2 required, hop limit 1', () => {
     t.cluster.hasResourceProperties('AWS::EC2::LaunchTemplate', {
@@ -123,6 +152,9 @@ describe('req 7: monitoring', () => {
   test('shared-account fallback: no second detector, budget filtered by tag', () => {
     const s = synth({ 'llmsafespaces-ci:sharedAccount': 'true' });
     s.security.resourceCountIs('AWS::GuardDuty::Detector', 0);
+    s.cluster.hasResourceProperties('AWS::EKS::Addon', { AddonName: 'aws-guardduty-agent' });
+    s.cluster.hasResourceProperties('AWS::EC2::VPCEndpoint', { ServiceName: 'com.amazonaws.us-west-2.guardduty-data', PrivateDnsEnabled: true });
+    t.cluster.resourceCountIs('AWS::EC2::VPCEndpoint', 0);
     s.security.hasResourceProperties('AWS::Budgets::Budget', {
       Budget: { CostFilters: { TagKeyValue: ['user:project$llmsafespaces-ci'] } },
     });
