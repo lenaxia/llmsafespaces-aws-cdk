@@ -171,12 +171,19 @@ describe('req 7: monitoring', () => {
 
 describe('req 7: GuardDuty suppression (owner-approved 2027-01-01)', () => {
   const CRITERION = {
-    type: { Eq: ['PrivilegeEscalation:Runtime/ContainerMountsHostDirectory'] },
+    type: {
+      Eq: [
+        'PrivilegeEscalation:Runtime/ContainerMountsHostDirectory',
+        'PrivilegeEscalation:Runtime/DockerSocketAccessed',
+        'Execution:Runtime/SuspiciousCommand',
+        'Execution:Runtime/NewBinaryExecuted',
+      ],
+    },
     'resource.eksClusterDetails.name': { Eq: ['llmsafespaces-ci'] },
     'resource.kubernetesDetails.kubernetesWorkloadDetails.namespace': { Eq: ['arc-runners'] },
   };
   const filters = (tpl: Template) => Object.values(tpl.findResources('AWS::GuardDuty::Filter'));
-  test('exactly one filter: one finding type, one cluster, one namespace, archive', () => {
+  test('exactly one filter: four finding types, one cluster, one namespace, archive', () => {
     for (const tpl of [t.security, synth(SHARED).security]) {
       const f = filters(tpl);
       expect(f).toHaveLength(1);

@@ -295,16 +295,21 @@ From a canary job (`runs-on: llmsafespaces-ci`, dispatch-only workflow):
 - Spot interruptions fail the running job; expected rate is low for
   m5/m6/m7 8-vCPU pools across 2 AZs.
 - **GuardDuty suppression (residual risk, owner-approved 2027-01-01).**
-  kind inside the privileged DinD sidecar mounts host paths on every kind
-  job, so `PrivilegeEscalation:Runtime/ContainerMountsHostDirectory` fired
-  on every kind run. `CiSecurity` archives that one finding type, and only
+  Four runtime finding types fire on ordinary CI jobs in `arc-runners`:
+  `ContainerMountsHostDirectory` (kind in the privileged DinD sidecar mounts
+  host paths), `DockerSocketAccessed` (the runner uses its DinD socket),
+  `SuspiciousCommand` (`kubectl exec` into the job's own kind cluster) and
+  `NewBinaryExecuted` (jobs download and run kind, helm, opencode and
+  go-built test binaries). `CiSecurity` archives those four types, and only
   when the cluster is `llmsafespaces-ci` AND the namespace is `arc-runners`
-  (GuardDuty filter `llmsafespaces-ci-arc-runners-kind-host-mounts`). The
-  risk it leaves: a job or a compromised dependency that mounts a host
-  directory from a runner pod is no longer alerted on. It still runs inside
-  the pod's DinD, on an ephemeral Spot node with no credentials (req 5), and
-  every other runtime finding from the same pod still alerts (for example
-  new binaries, reverse shells, crypto mining, and IMDS or API access).
-  `DockerSocketAccessed` and `SuspiciousCommand` (kubectl exec into the
-  job's own kind cluster) also fire from job pods at low severity and are
-  deliberately not suppressed. `test/ci.test.ts` pins the criteria exactly.
+  (GuardDuty filter `llmsafespaces-ci-arc-runners-job-runtime`; the list is
+  `CI_SUPPRESSED_FINDING_TYPES`). The risk it leaves: a malicious job or a
+  compromised dependency that drops and runs a new binary, mounts a host
+  path or drives the DinD socket inside a runner pod is no longer alerted
+  on. `NewBinaryExecuted` is the one that matters most; it is in the list
+  because every job downloads tools, so it carries no signal there. The
+  pod is ephemeral, runs on a throwaway Spot node and holds no credentials
+  (req 5), and every other finding type from the same pod (reverse shells,
+  crypto mining, IMDS or API access, credential exfiltration, backdoor or
+  C2 traffic, and so on) still alerts. Findings raised before the filter
+  existed stay un-archived. `test/ci.test.ts` pins the criteria exactly.
