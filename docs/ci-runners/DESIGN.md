@@ -77,7 +77,7 @@ GitHub (lenaxia/LLMSafeSpaces) <── HTTPS long-poll ──┐   (no ingress, 
 │ VPC 10.60.0.0/16, 2 AZs, no peering/TGW             │                           │
 │  public /24 x2 ── fck-nat c7gn.medium x2 (1/AZ) ── IGW                          │
 │  private /20 x2                                     │                           │
-│   ├ system MNG: 2x t4g.medium On-Demand, label role=system                      │
+│   ├ system MNG: 2x t4g.large On-Demand, label role=system                       │
 │   │   karpenter (IRSA) · gha-runner-scale-set-controller + listener ──┘         │
 │   │   flux (reads public ops repo, no creds) · coredns · zot · athens           │
 │   └ Karpenter NodePool "ci-runners": Spot, amd64, 8 vCPU/32 GiB m5/m6/m7 families│
@@ -93,6 +93,10 @@ GitHub (lenaxia/LLMSafeSpaces) <── HTTPS long-poll ──┐   (no ingress, 
 └─────────────────────────────────────────────────────────────────────────────────┘
 Publishing (registry push, releases, anything with secrets) stays on GitHub-hosted.
 ```
+
+Caches (zot, Athens) use `emptyDir` on the system nodes: a cache lost on
+pod restart is acceptable, and it avoids installing the EBS CSI driver
+(one more IRSA credential).
 
 Repos and paths:
 
@@ -148,7 +152,7 @@ m7i $0.165/h.
 | PR CI runs/day × job-min/run | 50 × 100 | 75 × 175 | 100 × 230 |
 | Spot node-hours/month | 2,352 | 7,204 | 14,693 |
 | EKS control plane | 73 | 73 | 73 |
-| system nodes (2x t4g.medium OD + EBS) | 52 | 52 | 52 |
+| system nodes (2x t4g.large OD + 100 GiB gp3; hosts controllers, Flux, zot/Athens on emptyDir) | 114 | 114 | 114 |
 | Spot CI nodes | 341 | 1,117 | 2,571 |
 | CI node EBS (150 GiB gp3, prorated) | 39 | 118 | 242 |
 | NAT (2x fck-nat c7gn.medium + EIPs) | 100 | 100 | 100 |
@@ -156,12 +160,13 @@ m7i $0.165/h.
 | GuardDuty runtime ($1.50/vCPU-mo) | 39 | 118 | 242 |
 | GuardDuty EKS audit logs | 9 | 26 | 69 |
 | CloudWatch control-plane logs | 3 | 8 | 21 |
-| cache storage (zot/Athens PVCs, ECR PTC) | 27 | 27 | 27 |
+| ECR pull-through storage | 3 | 3 | 3 |
+| GuardDuty agent VPC endpoint (created by GuardDuty, 2 AZ) | 15 | 15 | 15 |
 | misc (SQS, Budgets) | 3 | 3 | 3 |
-| **total** | **~$700** | **~$1,740** | **~$3,800** |
+| **total** | **~$760** | **~$1,790** | **~$3,850** |
 
-Idle floor (no CI traffic at all): **~$255/month** (control plane,
-system nodes, NAT, cache storage).
+Idle floor (no CI traffic at all): **~$320/month** (control plane,
+system nodes, NAT, GuardDuty endpoint).
 
 ### Against GitHub-hosted at the same volume
 
@@ -176,7 +181,7 @@ system nodes, NAT, cache storage).
   Upgrading the `lenaxia` user to GitHub Pro (about $4/month) doubles
   concurrency with zero infrastructure. Team needs the repo in an
   organisation. The self-hosted cluster still buys 60 concurrent jobs on
-  bigger boxes plus the queue headroom, but at ~$1,700/month expected.
+  bigger boxes plus the queue headroom, but at ~$1,800/month expected.
   Owner decision (D3).
 
 ## 6. Owner decisions and actions
@@ -224,12 +229,26 @@ From a canary job (`runs-on: llmsafespaces-ci`, dispatch-only workflow):
 | scale to zero | 10 min idle: `kubectl get nodes -l karpenter.sh/nodepool=ci-runners` | 0 nodes |
 | GuardDuty | `aws guardduty list-coverage` | CI cluster HEALTHY |
 
-## 9. Known risks
+## 9. Build status
+
+- CDK: `bin/ci.ts`, `lib/ci/{config,network-stack,cluster-stack,security-stack,stage}.ts`,
+  `test/ci.test.ts` (15 tests pinning the requirement-5/7 controls).
+  `cdk diff` against 572169125554 in shared-account fallback mode:
+  3 new stacks, 121 resource/output additions, **0 modifications or
+  removals** to anything existing (`cdk-diff-shared-account-fallback.txt`).
+  Prod app synth is byte-identical with and without this change.
+- Flux: `llmsafespaces-ops-prod` `ci-cluster/` (separate PR). The ARC
+  scale-set HelmRelease ships `suspend: true` until the GitHub App Secret
+  exists.
+
+## 10. Known risks
 
 - The ARC runner image (`ghcr.io/actions/actions-runner`) is much smaller
   than `ubuntu-latest`. Jobs that assume preinstalled tools (jq, make,
   gcc, yq, helm) may fail. Plan: canary first, then a thin custom image
   built and pushed **by a GitHub-hosted workflow** if needed.
+- The node role uses `AmazonEKSWorkerNodeMinimalPolicy`. If AL2023 nodes
+  fail to join with it, fall back to `AmazonEKSWorkerNodePolicy` (Describe-only).
 - `ubuntu-24.04-arm` jobs (~2 job-min/run) stay on GitHub-hosted (no arm64 pool).
 - Spot interruptions fail the running job; expected rate is low for
   m5/m6/m7 8-vCPU pools across 2 AZs.

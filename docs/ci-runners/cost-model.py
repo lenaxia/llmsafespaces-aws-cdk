@@ -11,7 +11,7 @@ for n,s in sc.items():
     node_h=slot_min/60/2/s["util"]*D          # 2 runners per 8vCPU/32GiB node
     c={}
     c["eks control plane"]=0.10*730
-    c["system nodes 2x t4g.medium OD"]=2*0.0336*730+2*20*0.08
+    c["system nodes 2x t4g.large OD + 100 GiB gp3"]=2*0.0672*730+2*100*0.08
     c["spot CI nodes"]=node_h*s["spot"]
     c["CI node EBS 150GiB gp3"]=node_h*150*0.08/730
     c["NAT: 2x fck-nat c7gn.medium + 2 IPv4"]=2*0.0624*730+2*0.005*730+2*8*0.08
@@ -20,7 +20,8 @@ for n,s in sc.items():
     c["GuardDuty runtime (8 vCPU/node)"]=node_h*8/730*1.50
     c["GuardDuty EKS audit (~1M ev/GB)"]=s["logs"]*1.73
     c["CloudWatch audit logs ingest+store"]=s["logs"]*0.50+s["logs"]*0.03
-    c["cache PVCs (zot 200G, athens 100G) + ECR PTC 30G"]=300*0.08+30*0.10
+    c["ECR pull-through storage 30 GiB"]=30*0.10
+    c["GuardDuty agent VPC endpoint (2 AZ)"]=2*0.01*730
     c["Budgets/SQS/KMS misc"]=3
     tot=sum(c.values())
     hosted_list=s["runs"]*(s["jm"]+s["jobs"]*0.5)*D*0.012   # 4-core rate, per-job rounding
