@@ -95,7 +95,7 @@ describe('req 5: no credentials reachable from runners', () => {
     const nodePol = Object.entries(pols).find(([k]) => k.startsWith('CiNodeRole'));
     expect(nodePol).toBeDefined();
     const allow = nodePol![1].Properties.PolicyDocument.Statement.filter((s: any) => s.Effect === 'Allow').map((s: any) => s.Action);
-    expect(JSON.stringify(allow)).toBe(JSON.stringify([['ecr:BatchImportUpstreamImage', 'ecr:CreateRepository']]));
+    expect(JSON.stringify(allow)).toBe(JSON.stringify([['ecr:BatchImportUpstreamImage', 'ecr:CreateRepository'], 'ec2:DescribeInstances']));
   });
   test('system nodes: IMDSv2 required, hop limit 1', () => {
     t.cluster.hasResourceProperties('AWS::EC2::LaunchTemplate', {

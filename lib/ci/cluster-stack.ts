@@ -29,6 +29,15 @@ export const CI_NODE_MANAGED_POLICIES = [
  * images live in the same account in fallback mode). Cross-account pulls
  * (EKS add-on and GuardDuty agent registries) are unaffected.
  */
+/**
+ * AL2023 nodeadm waits on ec2:DescribeInstances during bootstrap;
+ * AmazonEKSWorkerNodeMinimalPolicy omits it, so nodes never join without
+ * it (seen on first deploy 2027-01-01). Read-only.
+ */
+export function nodeadmDescribe(): iam.PolicyStatement {
+  return new iam.PolicyStatement({ sid: 'NodeadmDescribeInstances', actions: ['ec2:DescribeInstances'], resources: ['*'] });
+}
+
 export function ownAccountEcrDeny(stack: cdk.Stack, ptcPrefix: string): iam.PolicyStatement {
   return new iam.PolicyStatement({
     sid: 'DenyOwnAccountEcrExceptPullThrough',
@@ -227,6 +236,7 @@ export class CiClusterStack extends cdk.Stack {
       managedPolicies: CI_NODE_MANAGED_POLICIES.map((p) => iam.ManagedPolicy.fromAwsManagedPolicyName(p)),
     });
     role.addToPolicy(ownAccountEcrDeny(this, ECR_PUBLIC_PTC_PREFIX));
+    role.addToPolicy(nodeadmDescribe());
     const lt = new ec2.LaunchTemplate(this, 'SystemNodeLt', {
       requireImdsv2: true,
       httpPutResponseHopLimit: 1,
@@ -260,6 +270,7 @@ export class CiClusterStack extends cdk.Stack {
       resources: [`arn:${this.partition}:ecr:${this.region}:${this.account}:repository/${ECR_PUBLIC_PTC_PREFIX}/*`],
     }));
     role.addToPolicy(ownAccountEcrDeny(this, ECR_PUBLIC_PTC_PREFIX));
+    role.addToPolicy(nodeadmDescribe());
 
     new eks.AccessEntry(this, 'CiNodeAccess', {
       cluster: this.cluster,

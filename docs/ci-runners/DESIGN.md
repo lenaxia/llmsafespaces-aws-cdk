@@ -273,8 +273,8 @@ From a canary job (`runs-on: llmsafespaces-ci`, dispatch-only workflow):
   than `ubuntu-latest`. Jobs that assume preinstalled tools (jq, make,
   gcc, yq, helm) may fail. Plan: canary first, then a thin custom image
   built and pushed **by a GitHub-hosted workflow** if needed.
-- The node role uses `AmazonEKSWorkerNodeMinimalPolicy`. If AL2023 nodes
-  fail to join with it, fall back to `AmazonEKSWorkerNodePolicy` (Describe-only).
+- The node role uses `AmazonEKSWorkerNodeMinimalPolicy` plus `ec2:DescribeInstances`
+  (AL2023 nodeadm needs it to join; confirmed on first deploy).
 - `ubuntu-24.04-arm` jobs (~2 job-min/run) stay on GitHub-hosted (no arm64 pool).
 - Spot interruptions fail the running job; expected rate is low for
   m5/m6/m7 8-vCPU pools across 2 AZs.
