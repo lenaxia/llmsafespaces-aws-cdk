@@ -1450,49 +1450,11 @@ exports[`imageFactoryEnabled=false leaves the synth unchanged mvp tier, flag abs
         },
         "Type": "AWS::IAM::Role",
       },
-      "ClusterchartFluxEB6B6476": {
-        "DeletionPolicy": "Retain",
-        "DependsOn": [
-          "AlbControlleralbsaConditionJson4FB5CCC9",
-          "AlbControlleralbsamanifestalbsaServiceAccountResourceECD34C8F",
-          "AlbControlleralbsaRoleDefaultPolicy8AE150C5",
-          "AlbControlleralbsaRoleDB27EEB2",
-          "AlbController2F602E11",
-          "ClusterKubectlReadyBarrier200052AF",
-          "ClustermanifestFluxNamespaceD09ECD93",
-        ],
-        "Properties": {
-          "Chart": "flux2",
-          "ClusterName": {
-            "Ref": "Cluster9EE0221C",
-          },
-          "Namespace": "flux-system",
-          "Release": "flux2",
-          "Repository": "https://fluxcd-community.github.io/helm-charts",
-          "RoleArn": {
-            "Fn::GetAtt": [
-              "ClusterCreationRole360249B6",
-              "Arn",
-            ],
-          },
-          "ServiceToken": {
-            "Fn::GetAtt": [
-              "awscdkawseksKubectlProviderNestedStackawscdkawseksKubectlProviderNestedStackResourceA7AEBA6B",
-              "Outputs.LlmSafeSpacesClusterawscdkawseksKubectlProviderframeworkonEvent6B38BF98Arn",
-            ],
-          },
-          "Timeout": "600s",
-          "Values": "{"helmController":{"replicas":2,"extraArgs":["--concurrent=8","--kube-api-qps=500","--kube-api-burst=1000"]},"kustomizeController":{"replicas":2,"extraArgs":["--concurrent=8","--kube-api-qps=500","--kube-api-burst=1000"]},"sourceController":{"replicas":2,"extraArgs":["--concurrent=8","--kube-api-qps=500","--kube-api-burst=1000"]},"notificationController":{"replicas":2},"imageAutomationController":{"replicas":2},"imageReflectorController":{"replicas":2}}",
-          "Version": "2.19.0",
-        },
-        "Type": "Custom::AWSCDK-EKS-HelmChart",
-        "UpdateReplacePolicy": "Retain",
-      },
       "ClustermanifestFluxBootstrapCCDF0CD7": {
         "DeletionPolicy": "Delete",
         "DependsOn": [
-          "ClusterchartFluxEB6B6476",
           "ClusterKubectlReadyBarrier200052AF",
+          "ClustermanifestFluxNamespaceD09ECD93",
         ],
         "Properties": {
           "ClusterName": {
@@ -6309,49 +6271,11 @@ exports[`imageFactoryEnabled=false leaves the synth unchanged prod tier, flag ab
         },
         "Type": "AWS::IAM::Role",
       },
-      "ClusterchartFluxEB6B6476": {
-        "DeletionPolicy": "Retain",
-        "DependsOn": [
-          "AlbControlleralbsaConditionJson4FB5CCC9",
-          "AlbControlleralbsamanifestalbsaServiceAccountResourceECD34C8F",
-          "AlbControlleralbsaRoleDefaultPolicy8AE150C5",
-          "AlbControlleralbsaRoleDB27EEB2",
-          "AlbController2F602E11",
-          "ClusterKubectlReadyBarrier200052AF",
-          "ClustermanifestFluxNamespaceD09ECD93",
-        ],
-        "Properties": {
-          "Chart": "flux2",
-          "ClusterName": {
-            "Ref": "Cluster9EE0221C",
-          },
-          "Namespace": "flux-system",
-          "Release": "flux2",
-          "Repository": "https://fluxcd-community.github.io/helm-charts",
-          "RoleArn": {
-            "Fn::GetAtt": [
-              "ClusterCreationRole360249B6",
-              "Arn",
-            ],
-          },
-          "ServiceToken": {
-            "Fn::GetAtt": [
-              "awscdkawseksKubectlProviderNestedStackawscdkawseksKubectlProviderNestedStackResourceA7AEBA6B",
-              "Outputs.LlmSafeSpacesClusterawscdkawseksKubectlProviderframeworkonEvent6B38BF98Arn",
-            ],
-          },
-          "Timeout": "600s",
-          "Values": "{"helmController":{"replicas":2,"extraArgs":["--concurrent=8","--kube-api-qps=500","--kube-api-burst=1000"]},"kustomizeController":{"replicas":2,"extraArgs":["--concurrent=8","--kube-api-qps=500","--kube-api-burst=1000"]},"sourceController":{"replicas":2,"extraArgs":["--concurrent=8","--kube-api-qps=500","--kube-api-burst=1000"]},"notificationController":{"replicas":2},"imageAutomationController":{"replicas":2},"imageReflectorController":{"replicas":2}}",
-          "Version": "2.19.0",
-        },
-        "Type": "Custom::AWSCDK-EKS-HelmChart",
-        "UpdateReplacePolicy": "Retain",
-      },
       "ClustermanifestFluxBootstrapCCDF0CD7": {
         "DeletionPolicy": "Delete",
         "DependsOn": [
-          "ClusterchartFluxEB6B6476",
           "ClusterKubectlReadyBarrier200052AF",
+          "ClustermanifestFluxNamespaceD09ECD93",
         ],
         "Properties": {
           "ClusterName": {
