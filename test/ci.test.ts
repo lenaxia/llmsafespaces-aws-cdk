@@ -19,6 +19,11 @@ const BASE = {
   'llmsafespaces-ci:alertEmail': 'alerts@example.invalid',
 };
 
+const SHARED = {
+  'llmsafespaces-ci:sharedAccount': 'true',
+  'llmsafespaces-ci:guardDutyDetectorId': '0123456789abcdef0123456789abcdef',
+};
+
 function synth(extra: Record<string, string> = {}) {
   const app = new cdk.App({ outdir: TEST_OUTDIR, context: { ...BASE, ...extra } });
   const stage = new LlmSafeSpacesCiStage(app, 'LlmSafeSpacesCi', resolveCiConfig(app));
@@ -153,7 +158,7 @@ describe('req 7: monitoring', () => {
     });
   });
   test('shared-account fallback: no second detector, budget filtered by tag', () => {
-    const s = synth({ 'llmsafespaces-ci:sharedAccount': 'true', 'llmsafespaces-ci:budgetEnabled': 'true' });
+    const s = synth({ ...SHARED, 'llmsafespaces-ci:budgetEnabled': 'true' });
     s.security.resourceCountIs('AWS::GuardDuty::Detector', 0);
     s.cluster.hasResourceProperties('AWS::EKS::Addon', { AddonName: 'aws-guardduty-agent' });
     s.cluster.hasResourceProperties('AWS::EC2::VPCEndpoint', { ServiceName: 'com.amazonaws.us-west-2.guardduty-data', PrivateDnsEnabled: true });
@@ -161,6 +166,35 @@ describe('req 7: monitoring', () => {
     s.security.hasResourceProperties('AWS::Budgets::Budget', {
       Budget: { CostFilters: { TagKeyValue: ['user:project$llmsafespaces-ci'] } },
     });
+  });
+});
+
+describe('req 7: GuardDuty suppression (owner-approved 2027-01-01)', () => {
+  const CRITERION = {
+    type: { Eq: ['PrivilegeEscalation:Runtime/ContainerMountsHostDirectory'] },
+    'resource.eksClusterDetails.name': { Eq: ['llmsafespaces-ci'] },
+    'resource.kubernetesDetails.kubernetesWorkloadDetails.namespace': { Eq: ['arc-runners'] },
+  };
+  const filters = (tpl: Template) => Object.values(tpl.findResources('AWS::GuardDuty::Filter'));
+  test('exactly one filter: one finding type, one cluster, one namespace, archive', () => {
+    for (const tpl of [t.security, synth(SHARED).security]) {
+      const f = filters(tpl);
+      expect(f).toHaveLength(1);
+      expect(f[0].Properties.Action).toBe('ARCHIVE');
+      // Exact match: no extra criterion, no second value in any Eq list.
+      expect(f[0].Properties.FindingCriteria).toEqual({ Criterion: CRITERION });
+    }
+  });
+  test('dedicated account: attached to the stack\'s own detector', () => {
+    const f = filters(t.security)[0];
+    expect(JSON.stringify(f.Properties.DetectorId)).toMatch(/Fn::GetAtt.*Detector.*Id/);
+  });
+  test('shared account: attached to the existing detector from context', () => {
+    expect(filters(synth(SHARED).security)[0].Properties.DetectorId).toBe(SHARED['llmsafespaces-ci:guardDutyDetectorId']);
+  });
+  test('shared account requires a valid detector id', () => {
+    expect(() => synth({ 'llmsafespaces-ci:sharedAccount': 'true' })).toThrow(/guardDutyDetectorId/);
+    expect(() => synth({ ...SHARED, 'llmsafespaces-ci:guardDutyDetectorId': 'nope' })).toThrow(/32-character/);
   });
 });
 
