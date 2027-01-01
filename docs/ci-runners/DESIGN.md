@@ -94,6 +94,19 @@ Found while checking the fallback against 572169125554, fixed in code:
 `CiSecurity` creates no AWS Budget unless `-c llmsafespaces-ci:budgetEnabled=true`.
 The `project` cost-allocation tag stays active for reporting.
 
+**Allowed CIDRs on the CI cluster's public EKS endpoint** (context
+`llmsafespaces-ci:apiAllowedCidrs`, owner-accepted 2027-01-01):
+
+| CIDR | what |
+|---|---|
+| `52.94.133.143/32` | operator devbox egress (checkip) |
+| `72.21.198.67/32` | operator devbox egress (checkip, second NAT) |
+| `205.251.233.0/24` | Amazon corp egress the devbox uses toward AWS API endpoints (seen in CloudTrail `sourceIPAddress`) |
+
+The CI NAT instances' public IPs are not in this list, so runner pods
+can't reach the public endpoint; the canary confirmed the private
+endpoint and ClusterIP are blocked by NetworkPolicy.
+
 ## 3. Architecture
 
 ```
