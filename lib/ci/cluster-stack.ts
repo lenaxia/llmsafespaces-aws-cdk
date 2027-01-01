@@ -381,7 +381,12 @@ export class CiClusterStack extends cdk.Stack {
         ECR_PTC_REGISTRY: `${this.account}.dkr.ecr.${this.region}.amazonaws.com/${ECR_PUBLIC_PTC_PREFIX}`,
         VPC_CIDR: cfg.vpcCidr,
         SERVICE_CIDR: cfg.serviceCidr,
-        KUBE_DNS_IP: this.serviceDnsIp(cfg.serviceCidr),
+        KUBE_DNS_IP: this.serviceIp(cfg.serviceCidr, 0, 10),
+        // Fixed ClusterIPs for the two cache Services, so runner
+        // NetworkPolicies can allow exactly these /32s without opening
+        // the Service CIDR (which contains the kube API ClusterIP).
+        ZOT_SVC_IP: this.serviceIp(cfg.serviceCidr, 200, 10),
+        ATHENS_SVC_IP: this.serviceIp(cfg.serviceCidr, 200, 11),
       },
     });
     vars.node.addDependency(flux);
@@ -406,9 +411,14 @@ export class CiClusterStack extends cdk.Stack {
     sync.node.addDependency(vars);
   }
 
-  /** kube-dns ClusterIP is .10 of the service CIDR. */
-  private serviceDnsIp(serviceCidr: string): string {
-    const [a, b, c] = serviceCidr.split('/')[0].split('.');
-    return `${a}.${b}.${c}.10`;
+  /**
+   * An address in the Service CIDR: third octet offset + last octet
+   * (kube-dns is always <net>.0.10). Requires a /16 Service CIDR.
+   */
+  private serviceIp(serviceCidr: string, thirdOctet: number, last: number): string {
+    const [net, bits] = serviceCidr.split('/');
+    if (bits !== '16') throw new Error('llmsafespaces-ci:serviceCidr must be a /16');
+    const [a, b] = net.split('.');
+    return `${a}.${b}.${thirdOctet}.${last}`;
   }
 }

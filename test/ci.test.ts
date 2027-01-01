@@ -85,6 +85,13 @@ describe('req 5: no credentials reachable from runners', () => {
     expect(json).toContain('203.0.113.7/32');
     expect(json).not.toContain('0.0.0.0/0"]');
   });
+  test('Flux vars pin kube-dns and cache ClusterIPs for NetworkPolicies', () => {
+    const json = JSON.stringify(t.cluster.toJSON());
+    expect(json).toContain('\\"KUBE_DNS_IP\\":\\"172.20.0.10\\"');
+    expect(json).toContain('\\"ZOT_SVC_IP\\":\\"172.20.200.10\\"');
+    expect(json).toContain('\\"ATHENS_SVC_IP\\":\\"172.20.200.11\\"');
+    expect(json).toContain('./ci-cluster/flux');
+  });
   test('no Pod Identity agent add-on', () => {
     const addons = t.cluster.findResources('AWS::EKS::Addon');
     expect(JSON.stringify(addons)).not.toContain('eks-pod-identity-agent');
