@@ -815,52 +815,12 @@ export class ClusterStack extends cdk.Stack {
     // already at 1.33+. v2.17.2/Flux 2.7.5 was the floor for K8s 1.32.
     // Re-check the chart's current release at execution time (this
     // dependency moves independently of this repo) before deploying.
-    const fluxChart = this.cluster.addHelmChart('Flux', {
-      chart: 'flux2',
-      release: 'flux2',
-      repository: 'https://fluxcd-community.github.io/helm-charts',
-      namespace: 'flux-system',
-      version: '2.19.0',
-      createNamespace: false,
-      // Retain: removing this construct must never run `helm uninstall`
-      // (the chart owns Flux's 14 CRDs and 6 controllers; see
-      // docs/runbooks/remove-duplicate-flux-helm.md).
-      removalPolicy: cdk.RemovalPolicy.RETAIN,
-      timeout: cdk.Duration.minutes(10),
-      values: {
-        // HA: 2 replicas per controller so a single node reclaim doesn't
-        // stop reconciliation. Trade-off: helm-controller and
-        // kustomize-controller use leader election, so effectively one
-        // active + one standby; source-controller is read-only and
-        // scales horizontally.
-        helmController: {
-          replicas: 2,
-          extraArgs: ['--concurrent=8', '--kube-api-qps=500', '--kube-api-burst=1000'],
-        },
-        kustomizeController: {
-          replicas: 2,
-          extraArgs: ['--concurrent=8', '--kube-api-qps=500', '--kube-api-burst=1000'],
-        },
-        sourceController: {
-          replicas: 2,
-          extraArgs: ['--concurrent=8', '--kube-api-qps=500', '--kube-api-burst=1000'],
-        },
-        notificationController: {
-          replicas: 2,
-        },
-        imageAutomationController: {
-          replicas: 2,
-        },
-        imageReflectorController: {
-          replicas: 2,
-        },
-      },
-    });
-    fluxChart.node.addDependency(fluxInstall);
-    // The Flux chart creates Services that get mutated by the AWS LBC
-    // webhook. If LBC isn't fully ready (webhook Service has endpoints),
-    // Flux Service creation 503s and the chart install fails. Wait.
-    fluxChart.node.addDependency(albController);
+    // Flux is self-managed from llmsafespaces-ops-prod
+    // (kubernetes/flux/config/cluster.yaml, OCIRepository flux-manifests).
+    // The former `flux2` Helm chart here was a duplicate install. It was
+    // removed with RemovalPolicy.RETAIN and its Helm release secrets
+    // deleted first, so CloudFormation never ran `helm uninstall` (which
+    // would have deleted Flux's CRDs).
 
     // Bootstrap manifest: a GitRepository pointing at ops-prod and a
     // root Kustomization that points at kubernetes/flux/config.
@@ -896,7 +856,7 @@ export class ClusterStack extends cdk.Stack {
         },
       },
     );
-    bootstrap.node.addDependency(fluxChart);
+    bootstrap.node.addDependency(fluxInstall);
   }
 
   private emitOutputs(props: ClusterStackProps): void {
